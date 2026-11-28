@@ -484,7 +484,7 @@ body.is-demo{padding-top:52px}
   function title(rank) {
     const r = String(rank || "").toLowerCase().replace(/[^a-z ]/g, " ").replace(/\s+/g, " ").trim();
     if (!r) return "";
-    const T = [[/sergeant major/, "Sergeant Major"], [/assistant chief/, "Assistant Chief"], [/deputy chief/, "Deputy Chief"], [/\bchief\b/, "Chief"], [/commander/, "Commander"], [/\bmajor\b/, "Major"],
+    const T = [[/sergeant major/, "Sergeant Major"], [/assistant chief/, "Assistant Chief"], [/deputy chief/, "Deputy Chief"], [/division chief/, "Division Chief"], [/\bchief\b/, "Chief"], [/commander/, "Commander"], [/\bmajor\b/, "Major"],
       [/captain/, "Captain"], [/lieutenant/, "Lieutenant"], [/sergeant major/, "Sergeant Major"], [/staff sergeant/, "Staff Sergeant"], [/sergeant/, "Sergeant"],
       [/corporal/, "Corporal"], [/detective/, "Detective"], [/officer|recruit|cadet|trainee|probation|\bpo\b/, "Officer"]];
     for (const [re, t] of T) if (re.test(r)) return t;

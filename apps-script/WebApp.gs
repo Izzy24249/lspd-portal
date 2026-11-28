@@ -21,7 +21,7 @@
  */
 
 // Bump when the website needs something new from this file. admin.html warns if this is behind.
-const BACKEND_VERSION = 179;
+const BACKEND_VERSION = 180;
 
 const PROPS_ = PropertiesService.getScriptProperties();
 const CONFIG_SHEET_ = "Portal Config";
@@ -4528,7 +4528,7 @@ function voiceTitle_(rank) {
   const r = " " + str_(rank).toLowerCase().replace(/[^a-z0-9 ]/g, " ").replace(/\s+/g, " ").trim() + " ";
   if (!r.trim()) return "";
   const T = [[/ (sergeant major|sgt ?maj|sgm|sgtmaj) /, "Sergeant Major"], [/ (assistant chief|asst chief|aoc|a c o p) /, "Assistant Chief"], [/ (deputy chief|dep chief|doc) /, "Deputy Chief"],
-    [/ (chief|cop) /, "Chief"], [/ (commander|cmdr|cdr) /, "Commander"], [/ (major|maj) /, "Major"], [/ (captain|capt|cpt) /, "Captain"],
+    [/ (division chief|div chief) /, "Division Chief"], [/ (chief|cop) /, "Chief"], [/ (commander|cmdr|cdr) /, "Commander"], [/ (major|maj) /, "Major"], [/ (captain|capt|cpt) /, "Captain"],
     [/ (lieutenant|lieut|lt|1st lt|2nd lt) /, "Lieutenant"], [/ (staff sergeant|staff sgt|ssgt|s sgt) /, "Staff Sergeant"], [/ (sergeant|sgt) /, "Sergeant"],
     [/ (corporal|cpl) /, "Corporal"], [/ (detective|det) /, "Detective"],
     [/ (officer|ofc|off|po|po ?i+|po ?[123]|recruit|cadet|trainee|probationary|probie|rookie) /, "Officer"]];
