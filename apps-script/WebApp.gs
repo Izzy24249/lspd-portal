@@ -21,7 +21,7 @@
  */
 
 // Bump when the website needs something new from this file. admin.html warns if this is behind.
-const BACKEND_VERSION = 183;
+const BACKEND_VERSION = 184;
 
 const PROPS_ = PropertiesService.getScriptProperties();
 const CONFIG_SHEET_ = "Portal Config";
@@ -6598,6 +6598,15 @@ function loaSync_(R) {
       for (let i = 0; i < v.length; i++) { const id = str_(dv[i][3]).replace(/\D/g, ""), x = cad[id] || main[id]; if (!x || id.length < 15) continue;
         const cur = v[i][7] === true; if (typeof v[i][7] !== "boolean") continue;   // only the LOA tick box
         if (x.loa !== cur) { ob.getRange(i + 1, 8).setValue(x.loa); log.push([now, "Onboarding", dv[i][0], dv[i][2], "'" + id, x.loa ? "LOA ticked" : "LOA unticked (back from leave)"]); } } }
+    // every division roster tab: its Status / Activity column follows the same LOA (only people the Data Link was read for)
+    ((getConfig_().settings || {}).divisions || []).forEach(dv => { if (dv.rosterTabId == null) return; let L; try { L = divLayout_(dv); } catch (e) { return; }
+      if (L.error || L.cols.status < 0) return; const col = L.cols.status + 1;
+      L.rows.forEach(r => { const x = r.id && (main[r.id] || cad[r.id]); if (!x) return;
+        const cell = L.sh.getRange(r.row, col), cur = str_(cell.getDisplayValue()).trim(), isLoa = /^(loa|leave of absence|on leave)$/i.test(cur);
+        if (/high command|exempt|honorary/i.test(cur)) return;   // positions that don't track activity
+        if (x.loa && !isLoa) { cell.setValue(pbDropOpt_(cell, "LOA")); log.push([now, dv.name, r.unit, r.name, "'" + r.id, (cur || "blank") + " → LOA"]); }
+        else if (!x.loa && isLoa) { cell.setValue(pbDropOpt_(cell, "Active")); log.push([now, dv.name, r.unit, r.name, "'" + r.id, "LOA → Active (back from leave)"]); } });
+      myDivBust_(dv); });
     if (log.length) { const L = dpSheet_(LOA_LOG_, LOA_LOG_HEAD_); L.getRange(L.getLastRow() + 1, 1, log.length, LOA_LOG_HEAD_.length).setValues(log.map(r => r.map(c => cellSafe_(c)))); }
   });
   if (log.length) try { CacheService.getScriptCache().removeAll(["loa_ids", "roster_calls2", "promo_people"]); } catch (e) {}
