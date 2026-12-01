@@ -21,7 +21,7 @@
  */
 
 // Bump when the website needs something new from this file. admin.html warns if this is behind.
-const BACKEND_VERSION = 180;
+const BACKEND_VERSION = 181;
 
 const PROPS_ = PropertiesService.getScriptProperties();
 const CONFIG_SHEET_ = "Portal Config";
@@ -287,7 +287,7 @@ function rosterBook_() {
 const ROSTER_CACHE_SECONDS_ = 3600;  // kept warm every 10 minutes by warmRosters() so nobody waits on the sheet
 function getRosterTab_(tabId, fresh, cols, cacheOnly, noExclude) {
   cols = (cols || []).filter(c => colIndex_(c) >= 0);
-  const key = "roster_tab4_" + tabId + (cols.length ? "_" + cols.join("") : "") + (noExclude ? "_all" : ""), cache = CacheService.getScriptCache();
+  const key = "roster_tab5_" + tabId + (cols.length ? "_" + cols.join("") : "") + (noExclude ? "_all" : ""), cache = CacheService.getScriptCache();
   if (!fresh) { const hit = cache.get(key); if (hit) { try { return JSON.parse(hit); } catch (e) {} } }
   if (cacheOnly) return null;
   const r = ((getConfig_().settings || {}).roster) || {};
@@ -333,7 +333,7 @@ function callsignMap_(fresh) {
   const r = ((getConfig_().settings || {}).roster) || {}, c = r.callsigns || {};
   if (!c.on || c.tabId == null) return null;
   const cache = CacheService.getScriptCache();
-  if (!fresh) { const hit = cache.get("roster_calls"); if (hit) { try { return JSON.parse(hit); } catch (e) {} } }
+  if (!fresh) { const hit = cache.get("roster_calls2"); if (hit) { try { return JSON.parse(hit); } catch (e) {} } }
   const out = { byId: {}, byName: {}, nameId: {}, count: 0, tab: "", error: "" };
   try {
     const sh = rosterBook_().getSheets().find(x => x.getSheetId() === Number(c.tabId));
@@ -353,7 +353,7 @@ function callsignMap_(fresh) {
       });
     }
   } catch (e) { out.error = "Couldn't read callsigns: " + errMsg_(e); }
-  const js = JSON.stringify(out); if (js.length < 95000) cache.put("roster_calls", js, ROSTER_CACHE_SECONDS_);
+  const js = JSON.stringify(out); if (js.length < 95000) cache.put("roster_calls2", js, ROSTER_CACHE_SECONDS_);
   return out;
 }
 // "F. Duzen" + "L-104" -> "L-104 | F. Duzen" (replaces any other callsign already in front)
@@ -2152,8 +2152,9 @@ const GEAR_SHEET_ = "Division Gear", GEAR_HEAD_ = ["ID", "Division", "Kind", "Da
 function loaIds_() {
   const c = CacheService.getScriptCache(), hit = c.get("loa_ids"); if (hit) { try { return JSON.parse(hit); } catch (e) {} }
   const out = {}, book = rosterBook_();
-  try { const sh = book.getSheetByName(PERSONNEL_TAB_); if (sh && sh.getLastRow() > 1) sh.getRange(1, 1, sh.getLastRow(), Math.min(14, sh.getLastColumn())).getDisplayValues().forEach(r => {
-      const id = str_(r[5]).replace(/\D/g, ""); if (/^\d{15,21}$/.test(id) && /^\s*(loa|leave of absence|on leave)\s*$/i.test(str_(r[10]))) out[id] = 1; }); } catch (e) {}
+  try { const sh = book.getSheetByName(PERSONNEL_TAB_); if (sh && sh.getLastRow() > 1) { const D = sh.getRange(1, 1, sh.getLastRow(), Math.min(30, sh.getLastColumn())).getDisplayValues(), C = persCols_(D);
+      const act = C.hr >= 0 ? D[C.hr].findIndex(h => /^activity$/i.test(str_(h).trim())) : -1, ac = act >= 0 ? act : 11;   // the "Activity" column (L)
+      D.forEach(r => { const id = str_(r[C.id]).replace(/\D/g, ""); if (/^\d{15,21}$/.test(id) && /^\s*(loa|leave of absence|on leave)\s*$/i.test(str_(r[ac]))) out[id] = 1; }); } } catch (e) {}
   try { const sh = book.getSheetByName(ONBOARD_TAB_); if (sh && sh.getLastRow() > 1) { const v = sh.getRange(1, 1, sh.getLastRow(), 8).getValues();
       v.forEach(r => { const id = str_(r[3]).replace(/\D/g, ""); if (/^\d{15,21}$/.test(id) && (r[7] === true || /^(✔|✓|yes|true|x)$/i.test(str_(r[7]).trim()))) out[id] = 1; }); } } catch (e) {}
   try { c.put("loa_ids", JSON.stringify(out), 600); } catch (e) {}
@@ -2422,7 +2423,7 @@ function divExtra_(d, who) {
     if (!res.ok) return res;
     try { divAutoCertSync_(dv); } catch (e) {}
     divExtra_(Object.assign({}, d, { action: "divDiscIssue", discord: id, name: nm, callsign: res.to, type: "note", reason: "Added to " + dv.name + " at " + res.to + " (" + res.billet + ").", post: false }), who);
-    try { CacheService.getScriptCache().removeAll(["div_view8_" + dv.id + "_n", "roster_tab4_" + dv.rosterTabId, "roster_tab4_" + dv.rosterTabId + "_all", "roster_tab4_" + dv.rosterTabId + "_" + [divUnitCol_(dv), dv.positionCol].filter(Boolean).join(""), "div_hq_" + dv.id, "mydivs_" + id]); myDivBust_(dv); } catch (e) {}
+    try { CacheService.getScriptCache().removeAll(["div_view8_" + dv.id + "_n", "roster_tab5_" + dv.rosterTabId, "roster_tab5_" + dv.rosterTabId + "_all", "roster_tab5_" + dv.rosterTabId + "_" + [divUnitCol_(dv), dv.positionCol].filter(Boolean).join(""), "div_hq_" + dv.id, "mydivs_" + id]); myDivBust_(dv); } catch (e) {}
     return res;
   }
   if (a === "divMove") {   // move / promote inside the division: into the next open callsign of the picked position
@@ -2457,7 +2458,7 @@ function divExtra_(d, who) {
     if (!res.ok) return res;
     try { divAutoCertSync_(dv); } catch (e) {}
     divExtra_(Object.assign({}, d, { action: "divDiscIssue", type: "note", reason: "Moved " + (res.from || "") + " → " + res.to + " (" + res.billet + ").", post: false }), who);
-    try { CacheService.getScriptCache().removeAll(["div_view8_" + dv.id + "_n", "roster_tab4_" + dv.rosterTabId, "roster_tab4_" + dv.rosterTabId + "_all", "roster_tab4_" + dv.rosterTabId + "_" + [divUnitCol_(dv), dv.positionCol].filter(Boolean).join(""), "div_hq_" + dv.id]); } catch (e) {}
+    try { CacheService.getScriptCache().removeAll(["div_view8_" + dv.id + "_n", "roster_tab5_" + dv.rosterTabId, "roster_tab5_" + dv.rosterTabId + "_all", "roster_tab5_" + dv.rosterTabId + "_" + [divUnitCol_(dv), dv.positionCol].filter(Boolean).join(""), "div_hq_" + dv.id]); } catch (e) {}
     return res;
   }
   if (a === "divRemove") {   // take them off the division's roster tab (their name and Discord ID cells), and log it
@@ -2477,7 +2478,7 @@ function divExtra_(d, who) {
     if (!res.ok) return res;
     const why = { inactive: "Inactive", discipline: "Discipline", resigned: "Resigned" }[str_(d.kind)] || "";
     divExtra_(Object.assign({}, d, { action: "divDiscIssue", type: d.kind === "resigned" ? "resigned" : "removal", reason: (why ? why + ": " : "") + (str_(d.reason).trim() || "Removed from " + dv.name + " (row " + res.row + " cleared on the roster)."), post: d.post }), who);
-    try { CacheService.getScriptCache().removeAll(["div_view8_" + dv.id + "_n", "roster_tab4_" + dv.rosterTabId, "roster_tab4_" + dv.rosterTabId + "_all", "roster_tab4_" + dv.rosterTabId + "_" + [divUnitCol_(dv), dv.positionCol].filter(Boolean).join(""), "div_hq_" + dv.id]); } catch (e) {}
+    try { CacheService.getScriptCache().removeAll(["div_view8_" + dv.id + "_n", "roster_tab5_" + dv.rosterTabId, "roster_tab5_" + dv.rosterTabId + "_all", "roster_tab5_" + dv.rosterTabId + "_" + [divUnitCol_(dv), dv.positionCol].filter(Boolean).join(""), "div_hq_" + dv.id]); } catch (e) {}
     return { ok: true, row: res.row };
   }
   if (a === "divGearSave") {
@@ -5149,8 +5150,8 @@ function handleAdmin_(d) {
       CacheService.getScriptCache().remove("warm_trigger_ok");
       next.version = Number(cur.version) + 1;
       writeConfig_(next, me.username);
-      CacheService.getScriptCache().removeAll(["portal_roster", "roster_calls"]);
-      const tabKeys = []; next.forms.forEach(f => (f.blocks || []).forEach(b => (b.fields || []).forEach(fd => { if (fd.rosterTabId != null && fd.rosterTabId !== "") tabKeys.push("roster_tab4_" + fd.rosterTabId); })));
+      CacheService.getScriptCache().removeAll(["portal_roster", "roster_calls2"]);
+      const tabKeys = []; next.forms.forEach(f => (f.blocks || []).forEach(b => (b.fields || []).forEach(fd => { if (fd.rosterTabId != null && fd.rosterTabId !== "") tabKeys.push("roster_tab5_" + fd.rosterTabId); })));
       if (tabKeys.length) CacheService.getScriptCache().removeAll(tabKeys);
       promoClearCache_();                                  // progression setup may have changed
       divClearCache_();                                    // division setup may have changed
@@ -6102,19 +6103,32 @@ function pbEval_(o, R, L, checks, duty, rep, now) {
     openManual: manual.filter(x => !x.done).length, ready: items.length > 0 && items.every(x => x.done), hoursMin: total, lowWeeks: low.length };
 }
 // the Personnel roster as slots: one per row that has a rank in column B (section headings have [x/y] in them)
+// where things are on the LSPD Personnel Roster, read from its header row (Billet · Unit · Name · Discord ID · Promo Date), so
+// added or moved columns don't break promotions. Falls back to B / D / F / G / H (0-based 1, 3, 5, 6, 7).
+function persCols_(d) {
+  const C = { billet: 1, cs: 3, name: 5, id: 6, date: 7, hr: -1 };
+  for (let i = 0; i < Math.min(20, d.length); i++) { const h = d[i].map(x => str_(x).toLowerCase().trim());
+    const id = h.findIndex(x => /discord/.test(x)), nm = h.findIndex(x => /^(officer'?s? )?name$/.test(x)); if (id < 0 || nm < 0) continue;
+    const f = re => h.findIndex(x => re.test(x));
+    C.hr = i; C.id = id; C.name = nm;
+    const b = f(/^(billet|rank)$/); if (b >= 0) C.billet = b;
+    const u = f(/^(unit|callsign|call sign)$/); if (u >= 0) C.cs = u;
+    const dt = f(/promo/); if (dt >= 0) C.date = dt; break; }
+  return C;
+}
 function pbSlots_() {
   const sh = rosterBook_().getSheetByName(PERSONNEL_TAB_); if (!sh) throw new Error("The \"" + PERSONNEL_TAB_ + "\" tab wasn't found in the roster sheet.");
-  const n = sh.getLastRow(), rng = sh.getRange(1, 1, n, 7), v = rng.getValues(), d = rng.getDisplayValues(), fx = sh.getRange(1, 5, n, 3).getFormulas();
+  const n = sh.getLastRow(), W = Math.min(sh.getLastColumn(), 30), rng = sh.getRange(1, 1, n, W), v = rng.getValues(), d = rng.getDisplayValues(), F = rng.getFormulas(), C = persCols_(d);
   const rows = [];
-  for (let i = 0; i < n; i++) { const b = str_(d[i][1]).trim(); if (!b || /\[/.test(b)) continue; const idx = rankIndex_(b); if (idx < 0) continue;
-    rows.push({ r: i + 1, billet: b, idx: idx, head: /^head\b/i.test(b), cs: str_(d[i][3]).trim(), name: str_(d[i][4]).trim(), id: str_(d[i][5]).replace(/\D/g, ""), nameRaw: v[i][4], idRaw: v[i][5],
-      fx: fx[i].some(Boolean), fxG: !!fx[i][2] }); }
+  for (let i = Math.max(0, C.hr + 1); i < n; i++) { const b = str_(d[i][C.billet]).trim(); if (!b || /\[/.test(b)) continue; const idx = rankIndex_(b); if (idx < 0) continue;
+    rows.push({ r: i + 1, billet: b, idx: idx, head: /^head\b/i.test(b), cs: str_(d[i][C.cs]).trim(), name: str_(d[i][C.name]).trim(), id: str_(d[i][C.id]).replace(/\D/g, ""), nameRaw: v[i][C.name], idRaw: v[i][C.id],
+      fx: !!(F[i][C.name] || F[i][C.id]), fxG: !!F[i][C.date] }); }
   // LSPD Onboarding Roster: A callsign, C name, D Discord ID, I status, J training status, K date (PO → PO II comes from here)
   const ob = rosterBook_().getSheetByName(ONBOARD_TAB_), onb = [];
   if (ob) { const m = ob.getLastRow(), orng = ob.getRange(1, 1, m, 11), ov = orng.getValues(), od = orng.getDisplayValues();
     for (let i = 0; i < m; i++) { const id = str_(od[i][3]).replace(/\D/g, ""); if (id.length < 15) continue;
       onb.push({ r: i + 1, cs: str_(od[i][0]).trim(), name: str_(od[i][2]).trim(), id: id, nameRaw: ov[i][2], idRaw: ov[i][3], idx: 0, billet: "Police Officer (Onboarding)" }); } }
-  return { sh: sh, rows: rows, ob: ob, onb: onb };
+  return { sh: sh, rows: rows, ob: ob, onb: onb, C: C };
 }
 // the drop-down's own spelling of an option (matched ignoring case), so the reset value is always a valid choice
 function pbDropOpt_(cell, want) {
@@ -6259,12 +6273,14 @@ function pbPush_(A) {
       const e = E.find(x => x.entry === p.entry); if (!e) return;
       if (p.error) { pb.getRange(e.row, 16).setValue(cellSafe_("Not pushed: " + p.error)); return; }
       const src = p.onb ? S.onb.find(x => x.r === p.fromRow) : S.rows.find(x => x.r === p.fromRow);
-      sh.getRange(p.toRow, 6).setNumberFormat("@");                                   // Discord IDs are too long to be numbers
-      sh.getRange(p.toRow, 5, 1, 2).setValues([[src.nameRaw, typeof src.idRaw === "number" ? src.id : str_(src.idRaw)]]);   // name + Discord ID into the new slot (values only)
-      if (!p.fxG) sh.getRange(p.toRow, 7).setValue(today);                           // time in grade starts today
+      const PC = S.C;   // the Personnel roster's Name / Discord ID / Promo Date columns (0-based)
+      sh.getRange(p.toRow, PC.id + 1).setNumberFormat("@");                           // Discord IDs are too long to be numbers
+      sh.getRange(p.toRow, PC.name + 1).setValue(src.nameRaw);                        // name + Discord ID into the new slot (values only)
+      sh.getRange(p.toRow, PC.id + 1).setValue(typeof src.idRaw === "number" ? src.id : str_(src.idRaw));
+      if (!p.fxG) sh.getRange(p.toRow, PC.date + 1).setValue(today);                  // time in grade starts today
       if (p.onb) {   // PO → PO II: empty their Onboarding row (name, Discord ID, date); Status back to Good, Training Status back to BPA Needed
         S.ob.getRange(p.fromRow, 3, 1, 2).clearContent(); S.ob.getRange(p.fromRow, 11).clearContent(); S.ob.getRange(p.fromRow, 9, 1, 2).setValues([[pbDropOpt_(S.ob.getRange(p.fromRow, 9), "GOOD"), pbDropOpt_(S.ob.getRange(p.fromRow, 10), "BPA NEEDED")]]);
-      } else sh.getRange(p.fromRow, 5, 1, 3).clearContent();                         // old slot: E, F, G emptied
+      } else [PC.name, PC.id, PC.date].forEach(c => { const cell = sh.getRange(p.fromRow, c + 1); if (!cell.getFormula()) cell.clearContent(); });   // old slot: name, Discord ID, promo date emptied
       pb.getRange(e.row, 8).setValue("promoted"); pb.getRange(e.row, 14, 1, 3).setValues([[new Date(), p.newCs, cellSafe_((p.onb ? "From Onboarding row " + p.fromRow + " to" : "Moved to") + " Personnel row " + p.toRow + " (" + p.newCs + ") by " + A.who)]]);
       done.push(Object.assign({}, p, { at: Date.now() }));
     });
@@ -6273,13 +6289,13 @@ function pbPush_(A) {
   });
   if (!out.ok) return out;
   // fresh roster everywhere: nameplates, fleet/uniform ranks, the tracker
-  try { const c = CacheService.getScriptCache(); c.removeAll(["promo_people", "roster_calls", "pb_open"].concat(out.done.map(p => "rp_" + p.id))); } catch (e) {}
+  try { const c = CacheService.getScriptCache(); c.removeAll(["promo_people", "roster_calls2", "pb_open"].concat(out.done.map(p => "rp_" + p.id))); } catch (e) {}
   // (callsigns first, so the re-read roster shows the new ones; the other roster copies are dropped and rebuilt on next use)
   try { callsignMap_(true); const tid = rosterTabByName_(PERSONNEL_TAB_); if (tid != null) {
-    CacheService.getScriptCache().removeAll(["roster_tab4_" + tid + "_" + RANK_COL_ + "_all", "roster_tab4_" + tid, "roster_tab4_" + tid + "_" + RANK_COL_, "roster_tab4_" + tid + "_" + RANK_COL_ + TIG_COL_, "roster_tab4_" + tid + "_" + RANK_COL_ + TIG_COL_ + "_all"]);
+    CacheService.getScriptCache().removeAll(["roster_tab5_" + tid + "_" + RANK_COL_ + "_all", "roster_tab5_" + tid, "roster_tab5_" + tid + "_" + RANK_COL_, "roster_tab5_" + tid + "_" + RANK_COL_ + TIG_COL_, "roster_tab5_" + tid + "_" + RANK_COL_ + TIG_COL_ + "_all"]);
     getRosterTab_(tid, true, [RANK_COL_, TIG_COL_], false, true); }
     const oid = rosterTabByName_(ONBOARD_TAB_); if (oid != null && out.done.some(p => p.onb)) {
-      CacheService.getScriptCache().removeAll(["roster_tab4_" + oid + "_" + RANK_COL_ + "_all", "roster_tab4_" + oid, "roster_tab4_" + oid + "_" + RANK_COL_, "roster_tab4_" + oid + "_" + RANK_COL_ + TIG_COL_, "roster_tab4_" + oid + "_all", "roster_tab4_" + oid + "_" + RANK_COL_ + TIG_COL_ + "_all", "roster_tab4_" + oid + "_" + RANK_COL_ + TIG_COL_ + OB_DATE_COL_ + "_all"]);
+      CacheService.getScriptCache().removeAll(["roster_tab5_" + oid + "_" + RANK_COL_ + "_all", "roster_tab5_" + oid, "roster_tab5_" + oid + "_" + RANK_COL_, "roster_tab5_" + oid + "_" + RANK_COL_ + TIG_COL_, "roster_tab5_" + oid + "_all", "roster_tab5_" + oid + "_" + RANK_COL_ + TIG_COL_ + "_all", "roster_tab5_" + oid + "_" + RANK_COL_ + TIG_COL_ + OB_DATE_COL_ + "_all"]);
       getRosterTab_(oid, true, [RANK_COL_, TIG_COL_], false, true); } } catch (e) {}
   // the announcement (if High Command picked a channel)
   let warning = "";
@@ -6562,8 +6578,10 @@ function idScan_() {
 // Personnel: D callsign, E name, F Discord ID · Onboarding: A callsign, C name, D Discord ID
 function idSheetRows_() {
   const book = rosterBook_(), out = [];
-  [[PERSONNEL_TAB_, 3, 4, 5], [ONBOARD_TAB_, 0, 2, 3]].forEach(t => { const sh = book.getSheetByName(t[0]); if (!sh || sh.getLastRow() < 2) return;
-    sh.getRange(1, 1, sh.getLastRow(), t[3] + 1).getDisplayValues().forEach((r, i) => { const cs = str_(r[t[1]]).trim().toUpperCase(), nm = str_(r[t[2]]).trim();
+  [[PERSONNEL_TAB_, 3, 5, 6], [ONBOARD_TAB_, 0, 2, 3]].forEach(t => { const sh = book.getSheetByName(t[0]); if (!sh || sh.getLastRow() < 2) return;
+    const D0 = sh.getRange(1, 1, sh.getLastRow(), Math.min(sh.getLastColumn(), 30)).getDisplayValues();
+    if (t[0] === PERSONNEL_TAB_) { const C = persCols_(D0); t = [t[0], C.cs, C.name, C.id]; }
+    D0.forEach((r, i) => { const cs = str_(r[t[1]]).trim().toUpperCase(), nm = str_(r[t[2]]).trim();
       if (!/^[A-Z]{1,3}-?\d{2,4}$/.test(cs) || !nm || /^name$/i.test(nm)) return;
       out.push({ tab: t[0] === PERSONNEL_TAB_ ? "Personnel" : "Onboarding", sheet: t[0], row: i + 1, col: t[3] + 1, cs: cs, name: nm, id: str_(r[t[3]]).replace(/\D/g, "") }); }); });
   return out;
@@ -6636,8 +6654,8 @@ function idHandle_(d) {
         if (cur !== x.from) { skipped.push(x.name + " (" + x.tab + "): the cell changed since the check"); return; }
         cell.setNumberFormat("@").setValue(x.to); done.push(x.tab + " " + (x.cs || "") + " " + x.name); });
       SpreadsheetApp.flush(); return { ok: true, done: done, skipped: skipped }; });
-    try { const c = CacheService.getScriptCache(); c.removeAll(["promo_people", "roster_calls", "pb_open"]);
-      rosterBook_().getSheets().forEach(sh => { const t = sh.getSheetId(); c.removeAll(["roster_tab4_" + t, "roster_tab4_" + t + "_all", "roster_tab4_" + t + "_" + RANK_COL_, "roster_tab4_" + t + "_" + RANK_COL_ + "_all", "roster_tab4_" + t + "_" + RANK_COL_ + TIG_COL_, "roster_tab4_" + t + "_" + RANK_COL_ + TIG_COL_ + "_all"]); });
+    try { const c = CacheService.getScriptCache(); c.removeAll(["promo_people", "roster_calls2", "pb_open"]);
+      rosterBook_().getSheets().forEach(sh => { const t = sh.getSheetId(); c.removeAll(["roster_tab5_" + t, "roster_tab5_" + t + "_all", "roster_tab5_" + t + "_" + RANK_COL_, "roster_tab5_" + t + "_" + RANK_COL_ + "_all", "roster_tab5_" + t + "_" + RANK_COL_ + TIG_COL_, "roster_tab5_" + t + "_" + RANK_COL_ + TIG_COL_ + "_all"]); });
       ((getConfig_().settings || {}).divisions || []).forEach(dv => { myDivBust_(dv); c.removeAll(["div_view8_" + dv.id + "_n", "div_top2_" + dv.id, "mydiv_certs_" + dv.id]); }); } catch (e) {}
     return res;
   }
@@ -6805,7 +6823,7 @@ function obPush_(A) {
     return { ok: true, done: done, skipped: P.plan.filter(p => p.error), cleaned: cleaned };
   });
   if (!out.ok) return out;
-  try { const c = CacheService.getScriptCache(); c.removeAll(["promo_people", "promo_view_onboard", "roster_calls"]); const oid = rosterTabByName_(ONBOARD_TAB_);
-    if (oid != null) { c.removeAll(["roster_tab4_" + oid + "_" + RANK_COL_ + "_all", "roster_tab4_" + oid, "roster_tab4_" + oid + "_" + RANK_COL_, "roster_tab4_" + oid + "_" + RANK_COL_ + TIG_COL_, "roster_tab4_" + oid + "_all", "roster_tab4_" + oid + "_" + RANK_COL_ + TIG_COL_ + "_all", "roster_tab4_" + oid + "_" + RANK_COL_ + TIG_COL_ + OB_DATE_COL_ + "_all"]); } } catch (e) {}
+  try { const c = CacheService.getScriptCache(); c.removeAll(["promo_people", "promo_view_onboard", "roster_calls2"]); const oid = rosterTabByName_(ONBOARD_TAB_);
+    if (oid != null) { c.removeAll(["roster_tab5_" + oid + "_" + RANK_COL_ + "_all", "roster_tab5_" + oid, "roster_tab5_" + oid + "_" + RANK_COL_, "roster_tab5_" + oid + "_" + RANK_COL_ + TIG_COL_, "roster_tab5_" + oid + "_all", "roster_tab5_" + oid + "_" + RANK_COL_ + TIG_COL_ + "_all", "roster_tab5_" + oid + "_" + RANK_COL_ + TIG_COL_ + OB_DATE_COL_ + "_all"]); } } catch (e) {}
   return { ok: true, removed: out.done.length, cleaned: out.cleaned, done: out.done.map(p => ({ callsign: p.callsign, officer: p.officer, toRow: p.toRow })), skipped: out.skipped.map(p => ({ callsign: p.callsign, officer: p.officer, error: p.error })) };
 }
