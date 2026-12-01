@@ -21,7 +21,7 @@
  */
 
 // Bump when the website needs something new from this file. admin.html warns if this is behind.
-const BACKEND_VERSION = 181;
+const BACKEND_VERSION = 182;
 
 const PROPS_ = PropertiesService.getScriptProperties();
 const CONFIG_SHEET_ = "Portal Config";
@@ -6356,6 +6356,12 @@ function dpJobsApi_(d) {
     J.forEach(j => { if (j.st === "working" && now - (j.at || 0) > 10 * 60000) { const where = j.step ? " (last step: " + j.step + ")" : ""; j.st = j.tries >= 2 ? "failed" : "queued"; j.msg = "The add-on went quiet for 10 minutes" + where + (j.st === "failed" ? ". Keep the Data Link tab in front (a background tab gets slowed down by the browser), then press Retry." : ", trying again."); j.step = ""; changed = true; } });
     const cdOk = Number(d.v || 0) >= 150;   // cadet roster jobs only go to add-on 1.5.0+ (older ones don't know them)
     const idOk = Number(d.v || 0) >= 160;   // the Discord ID check needs add-on 1.6.0+
+    // every 30 minutes: read the Data Link's Main + Cadets rosters for LOA (add-on 1.7.0+), unless one is already waiting or just ran / failed
+    if (Number(d.v || 0) >= 170) { const mt = JSON.parse(PROPS_.getProperty("DP_IDS_META") || "{}"), lj = J.find(x => x.id === "loascan");
+      if (now - (mt.at || 0) > 30 * 60000 && !(lj && (lj.st === "queued" || lj.st === "working" || now - (lj.at || 0) < 30 * 60000)) && !J.some(x => x.id === "idscan" && (x.st === "queued" || x.st === "working"))) {
+        const nj = { id: "loascan", kind: "idscan", name: "LOA check", st: "queued", msg: "", step: "", at: now, tries: 0, by: "auto" };
+        withLock_(() => { const J2 = dpJobsAll_().filter(x => x.id !== "loascan"); J2.push(nj); dpJobsPut_(J2); });
+        const i = J.findIndex(x => x.id === "loascan"); if (i !== -1) J.splice(i, 1); J.push(Object.assign({}, nj)); } }
     try { const hb = JSON.parse(PROPS_.getProperty("DP_ADDON") || "{}"); if (now - (hb.at || 0) > 20000 || hb.v !== Number(d.v || 0)) PROPS_.setProperty("DP_ADDON", JSON.stringify({ v: Number(d.v || 0), at: now })); } catch (e) {}
     const todo = J.filter(j => j.st === "queued" && (cdOk || !/^cd/.test(j.kind || "")) && (idOk || j.kind !== "idscan")).sort((a, b) => (a.at || 0) - (b.at || 0)).slice(0, 8);
     if (todo.length) { todo.forEach(j => { j.st = "working"; j.at = now; j.step = "picked up by the add-on"; j.tries = (j.tries || 0) + 1; }); changed = true; }
@@ -6562,13 +6568,40 @@ function cdPlan_(sheet, scan) {
 }
 // ---- Discord ID check (owner only): the Data Link's Main + Cadets rosters say whose Discord ID sits in each callsign;
 //  the roster sheet's Personnel / Onboarding tabs (and then every division tab, by name) are corrected to match ----
-const DPI_SHEET_ = "Duty Portal IDs", DPI_HEAD_ = ["Tab", "Callsign", "Holder", "Discord ID", "Seen"];
+const DPI_SHEET_ = "Duty Portal IDs", DPI_HEAD_ = ["Tab", "Callsign", "Holder", "Discord ID", "Seen", "LOA"];
 function idScanSave_(d) {   // from the add-on: every filled spot on the Data Link's Main and Cadets rosters
   const who = dpKeys_().find(k => k.h === dpHash_(d.key)); if (!str_(d.key) || !who) return { ok: false, error: "This sync key isn't valid." };
-  const rows = (Array.isArray(d.rows) ? d.rows : []).slice(0, 600).filter(r => str_(r.id).replace(/\D/g, "")).map(r => [clip_(str_(r.tab), 10), cellSafe_(clip_(str_(r.cs).toUpperCase(), 10)), cellSafe_(clip_(str_(r.who), 80)), "'" + str_(r.id).replace(/\D/g, ""), new Date()]);
-  return withLock_(() => { const sh = dpSheet_(DPI_SHEET_, DPI_HEAD_); if (sh.getLastRow() > 1) sh.getRange(2, 1, sh.getLastRow() - 1, DPI_HEAD_.length).clearContent();
+  const R0 = (Array.isArray(d.rows) ? d.rows : []).slice(0, 800).filter(r => str_(r.id).replace(/\D/g, ""));
+  const rows = R0.map(r => [clip_(str_(r.tab), 10), cellSafe_(clip_(str_(r.cs).toUpperCase(), 10)), cellSafe_(clip_(str_(r.who), 80)), "'" + str_(r.id).replace(/\D/g, ""), new Date(), r.loa ? "LOA" : ""]);
+  const res = withLock_(() => { const sh = dpSheet_(DPI_SHEET_, DPI_HEAD_); if (sh.getLastRow() > 1) sh.getRange(2, 1, sh.getLastRow() - 1, Math.max(DPI_HEAD_.length, sh.getLastColumn())).clearContent();
     if (rows.length) sh.getRange(2, 1, rows.length, DPI_HEAD_.length).setValues(rows);
     PROPS_.setProperty("DP_IDS_META", JSON.stringify({ at: Date.now(), n: rows.length })); return { ok: true }; });
+  // keep the roster's LOA in step with the Data Link (only from a full read with both rosters in it)
+  try { if (R0.some(r => r.tab === "main") && R0.length >= 20) res.loa = loaSync_(R0.map(r => ({ tab: str_(r.tab), id: str_(r.id).replace(/\D/g, ""), loa: !!r.loa, cs: str_(r.cs).toUpperCase(), who: str_(r.who) }))); } catch (e) { res.loaError = errMsg_(e); }
+  return res;
+}
+// LOA from the Data Link → the roster sheet: Personnel "Activity" (LOA / back to Active) and the Onboarding LOA tick box (column H)
+const LOA_LOG_ = "LOA Sync", LOA_LOG_HEAD_ = ["When", "Tab", "Callsign", "Officer", "Discord ID", "Change"];
+function loaSync_(R) {
+  const book = rosterBook_(), log = [], now = new Date(), main = {}, cad = {};
+  R.forEach(r => { if (!r.id) return; if (r.tab === "cadets") cad[r.id] = r; else main[r.id] = r; });
+  withLock_(() => {
+    const sh = book.getSheetByName(PERSONNEL_TAB_);
+    if (sh && sh.getLastRow() > 1) { const W = Math.min(30, sh.getLastColumn()), D = sh.getRange(1, 1, sh.getLastRow(), W).getDisplayValues(), C = persCols_(D);
+      const ac = C.hr >= 0 ? D[C.hr].findIndex(h => /^activity$/i.test(str_(h).trim())) : -1;
+      if (ac >= 0) for (let i = C.hr + 1; i < D.length; i++) { const id = str_(D[i][C.id]).replace(/\D/g, ""), x = main[id]; if (!x) continue;
+        const cur = str_(D[i][ac]).trim(), isLoa = /^(loa|leave of absence|on leave)$/i.test(cur);
+        if (x.loa && !isLoa) { const cell = sh.getRange(i + 1, ac + 1); cell.setValue(pbDropOpt_(cell, "LOA")); log.push([now, "Personnel", D[i][C.cs], D[i][C.name], "'" + id, (cur || "blank") + " → LOA"]); }
+        else if (!x.loa && isLoa) { const cell = sh.getRange(i + 1, ac + 1); cell.setValue(pbDropOpt_(cell, "ACTIVE")); log.push([now, "Personnel", D[i][C.cs], D[i][C.name], "'" + id, "LOA → Active (back from leave)"]); } } }
+    const ob = book.getSheetByName(ONBOARD_TAB_);
+    if (ob && ob.getLastRow() > 1 && Object.keys(cad).length) { const v = ob.getRange(1, 1, ob.getLastRow(), 8).getValues(), dv = ob.getRange(1, 1, ob.getLastRow(), 8).getDisplayValues();
+      for (let i = 0; i < v.length; i++) { const id = str_(dv[i][3]).replace(/\D/g, ""), x = cad[id] || main[id]; if (!x || id.length < 15) continue;
+        const cur = v[i][7] === true; if (typeof v[i][7] !== "boolean") continue;   // only the LOA tick box
+        if (x.loa !== cur) { ob.getRange(i + 1, 8).setValue(x.loa); log.push([now, "Onboarding", dv[i][0], dv[i][2], "'" + id, x.loa ? "LOA ticked" : "LOA unticked (back from leave)"]); } } }
+    if (log.length) { const L = dpSheet_(LOA_LOG_, LOA_LOG_HEAD_); L.getRange(L.getLastRow() + 1, 1, log.length, LOA_LOG_HEAD_.length).setValues(log.map(r => r.map(c => cellSafe_(c)))); }
+  });
+  if (log.length) try { CacheService.getScriptCache().removeAll(["loa_ids", "roster_calls2", "promo_people"]); } catch (e) {}
+  return log.length;
 }
 function idScan_() {
   const sh = ss_().getSheetByName(DPI_SHEET_), out = {}; if (!sh || sh.getLastRow() < 2) return out;

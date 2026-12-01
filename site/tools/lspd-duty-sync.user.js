@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         LSPD MDT · Duty Portal sync
 // @namespace    https://lspdisthebest.net/
-// @version      1.6.1
+// @version      1.7.0
 // @description  Reads Data Link hours, shifts and reports for the LSPD MDT promotion board, and updates the Data Link roster after promotions are marked done in the MDT. Runs in your own logged-in browser; never sees your password.
 // @match        https://portal.vanitydesigns.cloud/portal/lspd*
 // @grant        GM_xmlhttpRequest
@@ -287,25 +287,26 @@
   // ---------- Discord ID check (owner, from the MDT): every filled spot on the Main and Cadets rosters ----------
   async function idScan(key) {
     const all = [];
-    for (const tab of ["main"]) {
+    for (const tab of ["main", "cadets"]) {
       step("reading the " + (tab === "main" ? "Main" : "Cadets") + " roster"); const d = await openRoster(tab);
       await sleep(1500);
-      rowsOf(d).forEach(r => { const cs = rowCs(r).toUpperCase(), id = idIn(r); if (cs && id && !all.some(x => x.cs === cs)) all.push({ tab: tab, cs: cs, who: holderOf(r), id: id }); });
+      // who holds each callsign, and whether the Data Link has them on leave (LOA)
+      rowsOf(d).forEach(r => { const cs = rowCs(r).toUpperCase(), id = idIn(r); if (cs && id && !all.some(x => x.cs === cs)) all.push({ tab: tab, cs: cs, who: holderOf(r), id: id, loa: /\bon leave\b|\bLOA\b/i.test(r.innerText || "") }); });
     }
     if (!all.length) throw new Error("couldn't read any filled spots (signed out?)");
     step("sending " + all.length + " spots to the MDT");
     const r = await send({ action: "dpIds", key: key, rows: all });
     if (!r || !r.ok) throw new Error((r && r.error) || "couldn't save the Discord IDs");
-    return all.length + " filled spots read on the Main roster";
+    return all.length + " filled spots read (Main + Cadets), " + all.filter(x => x.loa).length + " on leave";
   }
   async function runJobs() {
     const key = get("key", ""); if (!key || RUNNING || get("paused", false)) return;
     const lk = get("lock", null); if (lk && lk.tab !== TAB && Date.now() - lk.at < 3 * 60e3) return;
-    const r = await send({ action: "dpJobs", key: key, v: 160 }); if (!r || !r.ok || !(r.jobs || []).length) return;
+    const r = await send({ action: "dpJobs", key: key, v: 170 }); if (!r || !r.ok || !(r.jobs || []).length) return;
     RUNNING = true; set("lock", { tab: TAB, at: Date.now() }); const beat = setInterval(() => set("lock", { tab: TAB, at: Date.now() }), 30e3);
     try {
       for (const job of r.jobs) {
-        STATUS = "roster: " + (job.kind === "idscan" ? "checking Discord IDs" : job.kind === "cdscan" ? "reading Cadets" : job.name + " → " + (job.to || "")); draw();
+        STATUS = "roster: " + (job.id === "loascan" ? "checking LOA" : job.kind === "idscan" ? "checking Discord IDs" : job.kind === "cdscan" ? "reading Cadets" : job.name + " → " + (job.to || "")); draw();
         let st = "done", msg = "";
         JOBKEY = key; JOBID = job.id;
         try { msg = job.kind === "idscan" ? await idScan(key) : job.kind === "cdscan" ? await cadetScan(key) : job.kind === "cdop" ? await cadetOp(job.op || {}) : await doJob(job); } catch (e) { st = "failed"; msg = String(e.message || e); }
