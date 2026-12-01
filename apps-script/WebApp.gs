@@ -21,7 +21,7 @@
  */
 
 // Bump when the website needs something new from this file. admin.html warns if this is behind.
-const BACKEND_VERSION = 182;
+const BACKEND_VERSION = 183;
 
 const PROPS_ = PropertiesService.getScriptProperties();
 const CONFIG_SHEET_ = "Portal Config";
@@ -6356,9 +6356,9 @@ function dpJobsApi_(d) {
     J.forEach(j => { if (j.st === "working" && now - (j.at || 0) > 10 * 60000) { const where = j.step ? " (last step: " + j.step + ")" : ""; j.st = j.tries >= 2 ? "failed" : "queued"; j.msg = "The add-on went quiet for 10 minutes" + where + (j.st === "failed" ? ". Keep the Data Link tab in front (a background tab gets slowed down by the browser), then press Retry." : ", trying again."); j.step = ""; changed = true; } });
     const cdOk = Number(d.v || 0) >= 150;   // cadet roster jobs only go to add-on 1.5.0+ (older ones don't know them)
     const idOk = Number(d.v || 0) >= 160;   // the Discord ID check needs add-on 1.6.0+
-    // every 30 minutes: read the Data Link's Main + Cadets rosters for LOA (add-on 1.7.0+), unless one is already waiting or just ran / failed
-    if (Number(d.v || 0) >= 170) { const mt = JSON.parse(PROPS_.getProperty("DP_IDS_META") || "{}"), lj = J.find(x => x.id === "loascan");
-      if (now - (mt.at || 0) > 30 * 60000 && !(lj && (lj.st === "queued" || lj.st === "working" || now - (lj.at || 0) < 30 * 60000)) && !J.some(x => x.id === "idscan" && (x.st === "queued" || x.st === "working"))) {
+    // 3 times a day (every 8 hours): read the Data Link's Main + Cadets rosters for LOA (add-on 1.7.0+), unless one is already waiting or just ran / failed
+    if (Number(d.v || 0) >= 170) { const mt = JSON.parse(PROPS_.getProperty("DP_IDS_META") || "{}"), lj = J.find(x => x.id === "loascan"), EVERY = 8 * 3600e3;
+      if (now - (mt.at || 0) > EVERY && !(lj && (lj.st === "queued" || lj.st === "working" || now - (lj.at || 0) < (lj.st === "failed" ? 3600e3 : EVERY))) && !J.some(x => x.id === "idscan" && (x.st === "queued" || x.st === "working"))) {
         const nj = { id: "loascan", kind: "idscan", name: "LOA check", st: "queued", msg: "", step: "", at: now, tries: 0, by: "auto" };
         withLock_(() => { const J2 = dpJobsAll_().filter(x => x.id !== "loascan"); J2.push(nj); dpJobsPut_(J2); });
         const i = J.findIndex(x => x.id === "loascan"); if (i !== -1) J.splice(i, 1); J.push(Object.assign({}, nj)); } }
