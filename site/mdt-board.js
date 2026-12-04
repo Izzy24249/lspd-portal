@@ -44,7 +44,7 @@
     return '<div class="pbx-det">' + o.items.map(x => {
       const man = !x.auto, can = man && canTick, by = x.manual && x.by ? "Signed off by " + x.by : x.auto && x.done ? "Counted by the terminal" : "";
       let extra = "";
-      if (x.auto === "reports" && x.split && x.split.kinds) extra = '<div class="pbx-src"><b>' + x.have + " total</b> since reaching the rank" + (x.split.both ? " · " + x.split.both + " seen twice (counted once)" : "") + "</div>" +
+      if (x.auto === "reports" && x.split && x.split.kinds) extra = '<div class="pbx-src"><b>' + x.have + " total</b> " + (x.split.from ? "this promotion cycle (" + day(x.split.from) + " – " + day(x.split.to) + ")" : "since reaching the rank") + (x.split.both ? " · " + x.split.both + " seen twice (counted once)" : "") + "</div>" +
         '<div class="pbx-lg">' + x.split.kinds.map(k => '<span><i class="rd ' + esc(k.k) + '"' + (k.c ? ' style="--c:' + esc(k.c) + '"' : "") + "></i>" + k.count + " " + esc(k.n) + "</span>").join("") + "</div>" +
         (x.list && x.list.length ? '<div class="pbx-rl dots">' + x.list.map(r => '<span title="' + esc(r.n) + '"><i class="rd ' + esc(r.k) + '"' + (r.c ? ' style="--c:' + esc(r.c) + '"' : "") + "></i>" + day(r.at) + " · " + esc(r.t || "Report") + "</span>").join("") + "</div>" : "");
       else if ((x.auto === "reports14") && x.split && "dp" in x.split) extra = '<div class="pbx-src">' + (x.auto === "reports" ? "<b>" + x.have + " total</b> since reaching the rank · " : "") + x.split.mdt + " from MDT forms · " + x.split.dp + " from the Data Link" + (x.split.rb ? " · " + x.split.rb + " from the Report Builder" : "") + (x.split.both ? " · " + x.split.both + " seen twice (counted once)" : "") + "</div>" +

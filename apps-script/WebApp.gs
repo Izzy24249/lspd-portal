@@ -21,7 +21,7 @@
  */
 
 // Bump when the website needs something new from this file. admin.html warns if this is behind.
-const BACKEND_VERSION = 184;
+const BACKEND_VERSION = 185;
 
 const PROPS_ = PropertiesService.getScriptProperties();
 const CONFIG_SHEET_ = "Portal Config";
@@ -3801,6 +3801,8 @@ function reqAuto_(t, sopOn, idx) {
     if (/\b(RA|R\/A|ride[- ]?alongs?)\b/i.test(t) && /\bPO\b/i.test(t) && !/command/i.test(t)) return { type: "ra", need: Number(n) || 1 };
   }
   if (/time in grade|\btig\b/i.test(t)) { const m = /\((\d+)\)\s*days/i.exec(t) || /(\d+)\s*days/i.exec(t); if (m) return { type: "tig", need: Number(m[1]) }; }
+  { const h = /\((\d+)\)\s*hours/i.exec(t) || /minimum of (\d+) hours/i.exec(t);
+    if (h && /logged|on duty|every|within|days|weeks?/i.test(t) && !/per week\)?\s*$/i.test(t.slice(0, h.index))) { const w = /\((\d+)\)\s*hours per week/i.exec(t); return { type: "hours", need: Number(h[1]), weekMin: w ? Number(w[1]) : 0 }; } }
   const r = /\((\d+)\)\s*reports/i.exec(t) || /minimum of (\d+) reports/i.exec(t); if (r) return { type: "reports", need: Number(r[1]) };
   if (sopOn && /\bsop\b.*certified|certified.*\bsop\b/i.test(t)) return { type: "sop", need: 1 };   // SOP Certified role in Discord
   return null;
@@ -3923,8 +3925,8 @@ function repSources_() {
   let rb = {}; try { rb = rbReports_(); } catch (e) {}
   return (REP_MEMO_ = { mdt: repM, dp: dp, rb: rb });
 }
-function repFiledSince_(id, since) {
-  const R = repSources_(), now = Date.now(), inR = t => t >= since && t <= now;
+function repFiledSince_(id, since, until) {
+  const R = repSources_(), now = until || Date.now(), inR = t => t >= since && t < now;
   const ev = ((R.mdt[id] || []).filter(x => inR(x.at)).map(x => ({ at: x.at, s: "mdt" }))).concat((R.dp[id] || []).filter(x => inR(x.at)).map(x => ({ at: x.at, s: "dp" })), (R.rb[id] || []).filter(x => inR(x.at)).map(x => ({ at: x.at, s: "rb" }))).sort((a, b) => a.at - b.at), G = [];
   ev.forEach(x => { const g = G.find(g0 => !g0.s[x.s] && Math.abs(g0.at - x.at) <= 90 * 60000); if (g) g.s[x.s] = 1; else { const s0 = {}; s0[x.s] = 1; G.push({ at: x.at, s: s0 }); } });
   return G.length;
@@ -3937,9 +3939,9 @@ function repKindOf_(formId) {
     ((cfg.settings || {}).divisions || []).forEach(dv => (dv.forms || []).forEach(f => { if (!REPKIND_MEMO_[f.id]) REPKIND_MEMO_[f.id] = { k: "div", n: dv.name, c: dv.color || "#22c55e" }; })); }
   return REPKIND_MEMO_[formId] || { k: "mdt", n: "MDT" };
 }
-function repFiledDetail_(id, since) {   // the same count, with where each report came from (for the requirement's breakdown)
-  const R = repSources_(), now = Date.now(), inR = t => t >= since && t <= now;
-  const m = (R.mdt[id] || []).filter(x => inR(x.at)), dp = (R.dp[id] || []).filter(x => inR(x.at)), rb = (R.rb[id] || []).filter(x => inR(x.at)), n = repFiledSince_(id, since);
+function repFiledDetail_(id, since, until) {   // the same count, with where each report came from (for the requirement's breakdown)
+  const R = repSources_(), now = until || Date.now(), inR = t => t >= since && t < now;
+  const m = (R.mdt[id] || []).filter(x => inR(x.at)), dp = (R.dp[id] || []).filter(x => inR(x.at)), rb = (R.rb[id] || []).filter(x => inR(x.at)), n = repFiledSince_(id, since, now);
   const list = m.map(x => Object.assign({ at: x.at, t: x.title }, repKindOf_(x.form))).concat(dp.map(x => ({ at: x.at, t: x.title, k: "dp", n: "Data Link" })), rb.map(x => ({ at: x.at, t: x.title, k: "rb", n: "Report Builder" }))).sort((a, b) => b.at - a.at);
   const by = {}; list.forEach(x => { const key = x.k + "|" + x.n; (by[key] = by[key] || { k: x.k, n: x.n, c: x.c, count: 0 }).count++; });
   return { n: n, split: { mdt: m.length, dp: dp.length, rb: rb.length, both: m.length + dp.length + rb.length - n, kinds: Object.keys(by).map(k => by[k]) }, list: list.slice(0, 15) };
@@ -3947,13 +3949,18 @@ function repFiledDetail_(id, since) {   // the same count, with where each repor
 function promoEval_(o, rankReqs, checks) {
   const mine = checks || {};
   const items = (rankReqs ? rankReqs.reqs : []).map(q => {
-    const c = mine[q.key], a = q.auto; let have = null, auto = false;
+    const c = mine[q.key]; let a = q.auto, have = null, auto = false;
     // time in grade: counts as met up to 12 hours early
     if (a && a.type === "tig") { have = o.tigDays; auto = have != null && (have >= a.need || (o.since > 0 && Date.now() - o.since >= a.need * 864e5 - 12 * 36e5)); if (auto && have < a.need) have = a.need; }
     // "(5) reports" since reaching the rank: the reports that credit them on the MDT, or the ones they filed across the MDT, the Data Link
     // and the Report Builder (the same report in more than one place counted once), whichever is more
-    let rsplit = null, rlist = null;
-    if (a && a.type === "reports") { const D = repFiledDetail_(o.id, o.since || Date.now() - 28 * 864e5); have = Math.max(o.reports || 0, D.n); auto = have >= a.need; rsplit = D.split; rlist = D.list; }
+    // reports and hours are counted in the current 2-week promotion cycle (Friday to Friday), the same window as the board's hours
+    let rsplit = null, rlist = null, hweeks = null, hwarn = "";
+    if (a && a.type === "reports") { const W = o.pbWin || (() => { const P = pbPeriod_(Date.now(), 14); return [P.start, P.end]; })();
+      const D = repFiledDetail_(o.id, W[0], W[1]); have = D.n; auto = have >= a.need; rsplit = Object.assign({ from: W[0], to: W[1] }, D.split); rlist = D.list; }
+    if (a && a.type === "hours" && o.pbHours) { const H = o.pbHours; have = H.total; auto = H.total >= a.need * 60; hweeks = H.weeks;
+      const wm = a.weekMin || H.weekMin || 0, low = wm ? H.weeks.filter(w => w.to <= Date.now() && w.min < wm * 60) : []; if (wm) hweeks = H.weeks.map(w => Object.assign({}, w, { low: w.to <= Date.now() && w.min < wm * 60 }));
+      if (auto && low.length) hwarn = "Total met, but " + low.length + " week" + (low.length > 1 ? "s were" : " was") + " under " + wm + " hours."; }
     let split = null, parts = null, locked = false;
     if (a && a.type === "cplcert") { const C = o.cpl || {}; parts = [{ t: "Witness a Basic Training (in the Witness box)", done: (C.witness || 0) >= 1 }, { t: "Lead a Basic Training with a SGT+ in the Supervising box", done: (C.lead || 0) >= 1 }];
       have = parts.filter(x => x.done).length; auto = have >= 2; }
@@ -3965,7 +3972,8 @@ function promoEval_(o, rankReqs, checks) {
     if (a && a.type === "pora") { have = (o.po || {}).ra || 0; auto = have >= a.need; }
     if (a && a.type === "poroster") { have = o.callsign ? 1 : 0; auto = have >= 1; }
     if (a && a.type === "sop") { have = (o.po && o.po.sop) ? 1 : SOP_MEMO_ ? (SOP_MEMO_[o.id] ? 1 : 0) : (sopIds_()[o.id] ? 1 : 0); auto = have >= 1; }
-    return { key: q.key, t: q.t, auto: a ? a.type : "", need: a ? a.need : 0, have: have, split: split || rsplit, list: rlist || undefined, parts: parts, locked: locked, done: auto || !!c, by: c ? c.by : (auto ? "auto" : ""), at: c ? c.at : 0, manual: !!c };
+    if (a && a.type === "hours" && !o.pbHours) a = null;   // hours come from the Data Link on the board; elsewhere it stays a sign-off
+    return { key: q.key, t: q.t, auto: a ? a.type : "", need: a ? (a.type === "hours" ? a.need * 60 : a.need) : 0, have: have, split: split || rsplit, list: rlist || undefined, weeks: hweeks || undefined, warn: hwarn || undefined, src: a && a.type === "hours" && o.pbHours ? o.pbHours.src : undefined, parts: parts, locked: locked, done: auto || !!c, by: c ? c.by : (auto ? "auto" : ""), at: c ? c.at : 0, manual: !!c };
   });
   return { items: items, done: items.filter(x => x.done).length, total: items.length, ready: items.length > 0 && items.every(x => x.done) };
 }
@@ -6083,7 +6091,8 @@ function pbEval_(o, R, L, checks, duty, rep, now) {
   for (let w = 0; w < P.bounds.length - 1; w++) { const b = [P.bounds[w + 1], P.bounds[w]]; weeks.push({ from: b[0], to: b[1], min: mins(b), cur: b[0] <= now && now < b[1] }); }
   const done = w => w.to <= now;   // a week still in progress isn't "light" yet
   const low = rule.weekMin > 0 ? weeks.filter(w => done(w) && w.min < rule.weekMin * 60) : [];
-  if (rule.hours > 0) items.push({ key: "pb:hours", t: rule.hours + " hours on duty in the " + weeks.length + " weeks before promotion day" + (rule.weekMin ? " (" + rule.weekMin + "+ each week)" : ""), auto: "hours", need: rule.hours * 60, have: total, done: total >= rule.hours * 60, src: SR.src,
+  const rrH = (L.ranks || []).find(x => x.idx === o.idx), docHours = !!(rrH && rrH.reqs.some(q => q.auto && q.auto.type === "hours"));
+  if (rule.hours > 0 && !docHours) items.push({ key: "pb:hours", t: rule.hours + " hours on duty in the " + weeks.length + " weeks before promotion day" + (rule.weekMin ? " (" + rule.weekMin + "+ each week)" : ""), auto: "hours", need: rule.hours * 60, have: total, done: total >= rule.hours * 60, src: SR.src,
     weeks: weeks.map(w => ({ from: w.from, to: w.to, min: w.min, cur: w.cur, low: rule.weekMin > 0 && done(w) && w.min < rule.weekMin * 60 })), warn: total >= rule.hours * 60 && low.length ? low.length + " week" + (low.length > 1 ? "s were" : " was") + " under " + rule.weekMin + " hours" : "" });
   const rr0 = (L.ranks || []).find(x => x.idx === o.idx), docReports = !!(rr0 && rr0.reqs.some(q => q.auto && q.auto.type === "reports"));
   if (rule.reports > 0 && !docReports) {   // reports they filed themselves: MDT forms + Data Link, a report in both counted once (same officer, within 90 min)
@@ -6096,7 +6105,7 @@ function pbEval_(o, R, L, checks, duty, rep, now) {
       split: { mdt: m.length, dp: dp.length, rb: rb.length, both: both }, list: m.map(x => ({ at: x.at, t: x.title, src: "MDT" })).concat(dp.map(x => ({ at: x.at, t: x.title, src: "Data Link" })), rb.map(x => ({ at: x.at, t: x.title, src: "Report Builder" }))).sort((a, b) => b.at - a.at).slice(0, 12) }); }
   // the rank's requirements from the Promotion Guidelines doc (time in grade, trainings, SOP… and command sign-offs)
   const rr = (L.ranks || []).find(x => x.idx === o.idx);
-  promoEval_(o, rr, checks).items.forEach(x => items.push(Object.assign({}, x, { doc: true })));
+  promoEval_(Object.assign({}, o, { pbWin: [P.start, P.end], pbHours: { total: total, weeks: weeks, weekMin: rule.weekMin, src: SR.src } }), rr, checks).items.forEach(x => items.push(Object.assign({}, x, { doc: true })));
   rule.extra.forEach(t => { const k = pbExtraKey_(o.idx, t), c = (checks || {})[k]; items.push({ key: k, t: t, auto: "", need: 0, have: null, done: !!c, by: c ? c.by : "", at: c ? c.at : 0, manual: !!c, extra: true }); });
   const autos = items.filter(x => x.auto), manual = items.filter(x => !x.auto);
   return { items: items, done: items.filter(x => x.done).length, total: items.length, terminal: autos.length > 0 && autos.every(x => x.done),
