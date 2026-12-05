@@ -21,7 +21,7 @@
  */
 
 // Bump when the website needs something new from this file. admin.html warns if this is behind.
-const BACKEND_VERSION = 185;
+const BACKEND_VERSION = 186;
 
 const PROPS_ = PropertiesService.getScriptProperties();
 const CONFIG_SHEET_ = "Portal Config";
@@ -3220,6 +3220,35 @@ function ribbonGuide_(id, S) {
     return g;
   });
 }
+// ---- MDT → Department roster: everyone on the Personnel roster (by rank) + cadets from Onboarding, with their divisions and ribbons ----
+//  no Discord IDs, strikes or pending columns. Cached 10 minutes.
+function deptRoster_(acct) {
+  const cache = CacheService.getScriptCache(), ck = "dept_roster_v1", hit = bigGet_(ck); if (hit) { try { return JSON.parse(hit); } catch (e) {} }
+  const book = rosterBook_(), groups = [], at = {}, people = [];
+  const grp = (name, idx) => { if (!at[name]) { at[name] = { name: name, idx: idx, list: [], open: 0 }; groups.push(at[name]); } return at[name]; };
+  const sh = book.getSheetByName(PERSONNEL_TAB_);
+  if (sh && sh.getLastRow() > 1) { const D = sh.getRange(1, 1, sh.getLastRow(), Math.min(30, sh.getLastColumn())).getDisplayValues(), C = persCols_(D), H = C.hr >= 0 ? D[C.hr] : [];
+    const col = re => H.findIndex(h => re.test(str_(h).trim())), act = col(/^activity$/i), badge = col(/^badge/i);
+    for (let i = C.hr + 1; i < D.length; i++) { const b = str_(D[i][C.billet]).trim(); if (!b || /\[/.test(b)) continue; const idx = rankIndex_(b); if (idx < 0) continue;
+      const g = grp(b, idx), nm = str_(D[i][C.name]).trim(), id = str_(D[i][C.id]).replace(/\D/g, ""), cs = str_(D[i][C.cs]).trim();
+      if (!nm) { g.open++; continue; }
+      const p = { cs: cs, name: nm, badge: badge >= 0 ? str_(D[i][badge]).trim() : "", st: act >= 0 ? str_(D[i][act]).trim() : "", id: id }; g.list.push(p); people.push(p); } }
+  const ob = book.getSheetByName(ONBOARD_TAB_);
+  if (ob && ob.getLastRow() > 1) { const v = ob.getRange(1, 1, ob.getLastRow(), 9).getValues(), dv = ob.getRange(1, 1, ob.getLastRow(), 9).getDisplayValues(), g = grp("Cadets (Onboarding)", 99);
+    for (let i = 0; i < dv.length; i++) { const cs = str_(dv[i][0]).trim(), nm = str_(dv[i][2]).trim(), id = str_(dv[i][3]).replace(/\D/g, "");
+      if (!/^[A-Z]{1,3}-?\d{2,4}$/i.test(cs) || !nm || /^name$/i.test(nm)) { if (/^[A-Z]{1,3}-?\d{2,4}$/i.test(cs) && !nm) g.open++; continue; }
+      const p = { cs: cs, name: nm, badge: "", st: v[i][7] === true ? "LOA" : "Cadet", id: id }; g.list.push(p); people.push(p); } }
+  // divisions each person is on
+  const divOf = {};
+  ((getConfig_().settings || {}).divisions || []).forEach(dv => { if (dv.rosterTabId == null) return; try { Object.keys(myDivData_(dv).rc || {}).forEach(id => { (divOf[id] = divOf[id] || []).push({ n: dv.name, c: dv.color || "#2f7bff" }); }); } catch (e) {} });
+  // ribbons each person wears (ids + device tier), and the catalog to draw them
+  let S = {}; try { S = ribbonStats_(); } catch (e) {}
+  people.forEach(p => { p.divs = divOf[p.id] || []; try { p.rb = p.id ? ribbonsFor_(p.id, S).map(x => [x.id, x.tier]) : []; } catch (e) { p.rb = []; } delete p.id; });
+  const out = { ok: true, at: Date.now(), groups: groups.filter(g => g.list.length || g.open).sort((a, b) => ((a.idx === 99) - (b.idx === 99)) || (b.idx - a.idx)),
+    ribbons: RIBBONS_.map(r => ({ id: r.id, name: r.name, stripes: r.stripes, frame: r.frame || "" })) };
+  try { bigPut_(ck, JSON.stringify(out), 600); } catch (e) {}
+  return out;
+}
 function unitView_(acct) {
   const m = me_(acct), now = Date.now();
   const kudos = rows_("Kudos", KUDOS_).map(x => ({ id: str_(x.r[0]), at: isDate_(x.r[1]) ? x.r[1].getTime() : 0, fromId: str_(x.r[2]), from: str_(x.r[3]), toId: str_(x.r[4]), to: str_(x.r[5]), msg: str_(x.r[6]) })).reverse();
@@ -3249,6 +3278,7 @@ function unitAct_(d) {
   const acct = officerSession_(d.session); if (!acct) return { ok: false, error: "AUTH" };
   const m = me_(acct), a = d.action, who = id => builderPeople_().find(p => p.i === str_(id));
   if (a === "unitView") return unitView_(acct);
+  if (a === "deptRoster") return deptRoster_(acct);
   if (a === "unitKudos") {
     const to = who(d.to), msg = clip_(str_(d.msg), 300); if (!to) return { ok: false, error: "Pick an officer from the roster." }; if (to.i === m.id) return { ok: false, error: "Kudos are for someone else 🙂" }; if (msg.length < 3) return { ok: false, error: "Say what they did." };
     const ck = "kudo_" + m.id + "_" + to.i, c = CacheService.getScriptCache(); if (c.get(ck)) return { ok: false, error: "You just sent them kudos. Try again later." }; c.put(ck, "1", 3600);
@@ -3449,7 +3479,7 @@ function acctProfile_(acct) {
     forms: (() => { try { const pr = { level: level }; return getConfig_().forms.filter(f => (f.accessTabs || []).length && formAllowed_(f, acct, pr)).map(f => f.id); } catch (e) { return []; } })() };
 }
 // "View the MDT as…" (Admin → MDT Preview): a 1-hour read-only session that sees exactly what that officer sees
-const PV_READ_ = { myCerts: 1, divCerts: 1, myDivision: 1, gearMdt: 1, divDisc: 1, divGear: 1, divSlots: 1, officerHome: 1, divMine: 1, myReportOpen: 1, cidMine: 1, cidList: 1, promoBoard: 1, pbBoard: 1, pbPreview: 1, obBoard: 1, obPreview: 1, unitView: 1, unitCheckScores: 1, recordsSearch: 1, quickRef: 1, acctMe: 1, acctVoice: 1, divView: 1, divOverview: 1 };
+const PV_READ_ = { deptRoster: 1, myCerts: 1, divCerts: 1, myDivision: 1, gearMdt: 1, divDisc: 1, divGear: 1, divSlots: 1, officerHome: 1, divMine: 1, myReportOpen: 1, cidMine: 1, cidList: 1, promoBoard: 1, pbBoard: 1, pbPreview: 1, obBoard: 1, obPreview: 1, unitView: 1, unitCheckScores: 1, recordsSearch: 1, quickRef: 1, acctMe: 1, acctVoice: 1, divView: 1, divOverview: 1 };
 function previewOf_(token) {
   const t = offRead_(token, "PV"); if (!t) return null;
   const b = t.id.split(":"); return { id: b[0], level: LEVELS_.indexOf(b[1]) !== -1 ? b[1] : "", by: b.slice(2).join(":") };
@@ -4908,7 +4938,7 @@ function handleAdmin_(d) {
   if (/^cd(Board|Scan|Apply)$/.test(a)) return cdHandle_(d);
   if (/^id(Board|Scan|Fix)$/.test(a)) return idHandle_(d);
   if (a === "builderLog") return builderLog_(d);
-  if (/^unit(View|Kudos|Award|Session|Join|SessionClose|CheckSave|CheckStart|CheckTake|CheckClose|CheckScores)$/.test(a)) return unitAct_(d);
+  if (/^unit(View|Kudos|Award|Session|Join|SessionClose|CheckSave|CheckStart|CheckTake|CheckClose|CheckScores)$/.test(a) || a === "deptRoster") return unitAct_(d);
   if (a === "mdtBriefPost" || a === "mdtBriefAck") return mdtBrief_(d);
   if (a === "recordsSearch") return recordsSearch_(d);
   if (a === "quickRef") return quickRef_(d);
