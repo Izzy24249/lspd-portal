@@ -939,7 +939,16 @@ function pageEditor(page) {
         e.target.disabled = true;
         try { await api("leaderboardRefresh", { formId: form.id }); toast("Leaderboard refreshed in Discord.", "ok"); } catch (err) { toast(err.message, "bad"); }
         e.target.disabled = false;
-      } }, "Refresh leaderboard now")));
+      } }, "Refresh leaderboard now")),
+      h("div", { class: "sub" }, h("div", { class: "subhead" }, h("b", { text: "📸 Monthly results archive" })),
+        field("Post each month's final results to", bind(lb, "archiveWebhookId", { type: "select", options: [["", "— don't post —"]].concat(hookOpts.filter(o => o[0])) }),
+          "On the 1st, before the board starts over, last month's final standings are posted here: the full ranking, totals and a chart picture. Use a different text channel or forum (a forum gets one post per month)."),
+        h("div", { class: "acts", style: "justify-content:flex-start;gap:8px;flex-wrap:wrap" },
+          ...[["prev", "Post last month's results now"], ["current", "Post this month so far (test)"]].map(x => h("button", { class: "btn ghost sm", onclick: async e => {
+            if (isDirty()) return toast("Save your changes first.", "bad"); if (!lb.archiveWebhookId) return toast("Pick the channel for the monthly results first.", "bad");
+            e.target.disabled = true;
+            try { const r = await api("leaderboardArchive", { formId: form.id, which: x[0] }); toast("Posted " + r.month + " results: " + r.total + " submissions by " + r.people + ".", "ok"); } catch (err) { toast(err.message, "bad"); }
+            e.target.disabled = false; } }, x[1])))));
   }
   left.append(sec("Leaderboard" + (lb.enabled ? " (on)" : ""), false, lbBody));
 

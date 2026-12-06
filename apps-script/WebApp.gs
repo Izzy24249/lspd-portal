@@ -21,7 +21,7 @@
  */
 
 // Bump when the website needs something new from this file. admin.html warns if this is behind.
-const BACKEND_VERSION = 187;
+const BACKEND_VERSION = 188;
 
 const PROPS_ = PropertiesService.getScriptProperties();
 const CONFIG_SHEET_ = "Portal Config";
@@ -52,7 +52,7 @@ function doGet(e) {
 }
 
 // Only actions that change saved data wait in line; reading, logging in and Discord posting run side by side.
-const WRITE_ACTIONS_ = { saveConfig: 1, webhookSave: 1, webhookDelete: 1, adminAdd: 1, adminReset: 1, adminRole: 1, adminRemove: 1, changePassword: 1, leaderboardRefresh: 1, hoursRefresh: 1, promoCredit: 1, promoRemove: 1, promoExcuse: 1, promoSince: 1, cidSetPassword: 1 };
+const WRITE_ACTIONS_ = { saveConfig: 1, webhookSave: 1, webhookDelete: 1, adminAdd: 1, adminReset: 1, adminRole: 1, adminRemove: 1, changePassword: 1, leaderboardRefresh: 1, leaderboardArchive: 1, hoursRefresh: 1, promoCredit: 1, promoRemove: 1, promoExcuse: 1, promoSince: 1, cidSetPassword: 1 };
 
 // request timing: slow requests (over 8 s) are written to the "Slow Requests" tab with where the time went
 var T0_ = 0, MARKS_ = [];
@@ -420,6 +420,7 @@ function warmRosters(opts) {
   }
   if (divs.length) step("auto certifications", () => divs.forEach(dv => { if (dv.rosterTabId != null) divAutoCertSync_(dv); }));
   if (divs.length) step("my division pages", () => divs.forEach(dv => { if (dv.rosterTabId != null) myDivData_(dv, true); }));
+  step("monthly leaderboard results", () => lbArchiveDue_());
   step("form rosters", () => rostersFor_(cfg.forms, { fresh: true }));
   // promotion tracker: rank + time-in-grade columns, everyone's report counts
   step("promotion roster", () => { [PERSONNEL_TAB_, ONBOARD_TAB_].forEach(t => { const tid = rosterTabByName_(t); if (tid != null) getRosterTab_(tid, true, [RANK_COL_, TIG_COL_], false, true); }); promoPeople_(true); });
@@ -1209,20 +1210,54 @@ function lbSheet_() {
   return sh;
 }
 
-function updateLeaderboard_(form) {
-  const lb = form.leaderboard;
-  const hook = webhookById_(lb.webhookId);
-  if (!hook) throw new Error("leaderboard webhook not set");
-  const now = new Date(), counts = {}, thisMonth = ts => ts.getMonth() === now.getMonth() && ts.getFullYear() === now.getFullYear();
-  // every submission of this form this month, from the MDT's report log (so reports filed before the leaderboard was turned on count too):
-  // the person in the counted field (e.g. the instructor / FTO) gets one
+// how many submissions of a form each person (the leaderboard's counted field) has in one month (y, m = 0-11)
+function lbCounts_(form, y, m) {
+  const lb = form.leaderboard || {}, counts = {}, inM = ts => ts.getMonth() === m && ts.getFullYear() === y;
+  // every submission from the MDT's report log (so reports filed before the leaderboard was turned on count too)
   let found = 0; const keys = [lb.countField]; try { allFields_(form).forEach(f => { if (f.fillId && f.fillId === lb.countField) keys.push(f.id); }); } catch (e) {}
-  try { actRows_().forEach(r => { if (r.form !== form.id || !r.at || !thisMonth(new Date(r.at))) return; found++;
+  try { actRows_().forEach(r => { if (r.form !== form.id || !r.at || !inM(new Date(r.at))) return; found++;
     const p = (r.people || []).find(x => keys.indexOf(x.f) !== -1 && x.i); if (p) counts[p.i] = (counts[p.i] || 0) + 1; }); } catch (e) {}
   if (!found) {   // older setup: the leaderboard's own log
     const data = lbSheet_().getDataRange().getValues();
     for (let i = 1; i < data.length; i++) { const ts = new Date(data[i][0]), id = str_(data[i][2]).replace(/^'/, "");
-      if (data[i][1] !== form.id || !id || isNaN(ts)) continue; if (thisMonth(ts)) counts[id] = (counts[id] || 0) + 1; } }
+      if (data[i][1] !== form.id || !id || isNaN(ts)) continue; if (inM(ts)) counts[id] = (counts[id] || 0) + 1; } }
+  return counts;
+}
+// the month's final standings, posted once to a separate channel (text or forum) before the board starts over:
+// a results card with the full ranking, totals and a bar chart picture (the "screenshot")
+function lbArchive_(form, y, m) {
+  const lb = form.leaderboard || {}, hook = webhookById_(lb.archiveWebhookId); if (!hook) throw new Error("Pick the channel for the monthly results first.");
+  const counts = lbCounts_(form, y, m), ids = Object.keys(counts).sort((a, b) => counts[b] - counts[a]), total = ids.reduce((n, k) => n + counts[k], 0);
+  const month = Utilities.formatDate(new Date(y, m, 15), Session.getScriptTimeZone(), "MMMM yyyy");
+  const who = id => { if (!/^\d+$/.test(id)) return id; try { const p = rosterPerson_(id); if (p) return (p.callsign ? p.callsign + " " : "") + p.name; } catch (e) {} return id; };
+  let desc = "**Final standings for " + month + "** · " + total + " submission" + (total === 1 ? "" : "s") + " by " + ids.length + " " + (ids.length === 1 ? "person" : "people") + "\n\n";
+  if (!ids.length) desc += "_No submissions this month._";
+  ids.forEach((id, j) => { const medal = j === 0 ? "🥇" : j === 1 ? "🥈" : j === 2 ? "🥉" : "**" + (j + 1) + ".**";
+    desc += medal + " " + (/^\d+$/.test(id) ? "<@" + id + ">" : id) + " — " + counts[id] + " submission" + (counts[id] === 1 ? "" : "s") + "\n"; });
+  const embed = { title: clip_((lb.title || form.title + " Leaderboard") + " — " + month + " results", 256), description: clip_(desc, 4000), color: parseInt(String(form.color || "#3498db").replace("#", ""), 16) || 3447003,
+    footer: { text: "Archived " + Utilities.formatDate(new Date(), Session.getScriptTimeZone(), "MM/dd/yyyy h:mm a") + " · the live leaderboard starts over for the new month" } };
+  if (ids.length) { const top = ids.slice(0, 12), chart = { type: "horizontalBar", data: { labels: top.map(id => clip_(who(id), 26)), datasets: [{ label: "Submissions", data: top.map(id => counts[id]), backgroundColor: String(form.color || "#3498db") }] },
+      options: { legend: { display: false }, title: { display: true, text: clip_(form.title, 60) + " · " + month, fontColor: "#ffffff" }, scales: { xAxes: [{ ticks: { beginAtZero: true, precision: 0, fontColor: "#cbd5e1" } }], yAxes: [{ ticks: { fontColor: "#e2e8f0" } }] } } };
+    embed.image = { url: "https://quickchart.io/chart?bkg=%23111827&w=700&h=" + (120 + top.length * 34) + "&c=" + encodeURIComponent(JSON.stringify(chart)) }; }
+  const payload = { content: "", allowed_mentions: { parse: [] }, embeds: [embed] };
+  if (hook.kind === "forum") payload.thread_name = clip_(form.title + " — " + month + " results", 100);
+  const r = discordPost_(hook.url, payload, null); if (!r.ok) throw new Error(r.error);
+  return { ok: true, month: month, total: total, people: ids.length };
+}
+// runs in the background: on the first check of a new month, post last month's results (once per month per form)
+function lbArchiveDue_() {
+  const now = new Date(), py = now.getMonth() === 0 ? now.getFullYear() - 1 : now.getFullYear(), pm = (now.getMonth() + 11) % 12, tag = py + "-" + (pm + 1);
+  (getConfig_().forms || []).forEach(f => { const lb = f.leaderboard; if (!lb || !lb.enabled || !lb.archiveWebhookId) return;
+    const k = "LB_ARCH_" + f.id, last = PROPS_.getProperty(k);
+    if (last === tag) return;
+    if (!last) { PROPS_.setProperty(k, tag); return; }   // first time it's set up: start with the month that's running now
+    try { lbArchive_(f, py, pm); PROPS_.setProperty(k, tag); try { updateLeaderboard_(f); } catch (e) {} } catch (e) {} });
+}
+function updateLeaderboard_(form) {
+  const lb = form.leaderboard;
+  const hook = webhookById_(lb.webhookId);
+  if (!hook) throw new Error("leaderboard webhook not set");
+  const now = new Date(), counts = lbCounts_(form, now.getFullYear(), now.getMonth());
   const stamp = Utilities.formatDate(now, Session.getScriptTimeZone(), "MM/dd/yyyy 'at' h:mm a");
   let desc = (lb.heading ? lb.heading + "\n" : "") + "*Last updated: " + stamp + "*\n\n";
   const sorted = Object.keys(counts).sort((a, b) => counts[b] - counts[a]);
@@ -5292,6 +5327,14 @@ function handleAdmin_(d) {
       return { ok: true, roster: r, shown: rosterForPickers_().length };
     }
 
+    case "leaderboardArchive": {   // post last month's (or this month's so far) final standings now
+      const form = getConfig_().forms.find(f => f.id === d.formId);
+      if (!form || !form.leaderboard || !form.leaderboard.enabled) throw new Error("That form has no leaderboard turned on.");
+      const now = new Date(), cur = d.which === "current", y = cur ? now.getFullYear() : (now.getMonth() === 0 ? now.getFullYear() - 1 : now.getFullYear()), m = cur ? now.getMonth() : (now.getMonth() + 11) % 12;
+      const r = lbArchive_(form, y, m); if (!cur) PROPS_.setProperty("LB_ARCH_" + form.id, y + "-" + (m + 1));
+      logAdmin_(me.username, "post leaderboard results", form.title + " " + r.month);
+      return r;
+    }
     case "leaderboardRefresh": {
       const form = getConfig_().forms.find(f => f.id === d.formId);
       if (!form || !form.leaderboard || !form.leaderboard.enabled) throw new Error("That form has no leaderboard turned on.");
