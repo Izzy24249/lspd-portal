@@ -21,7 +21,7 @@
  */
 
 // Bump when the website needs something new from this file. admin.html warns if this is behind.
-const BACKEND_VERSION = 188;
+const BACKEND_VERSION = 189;
 
 const PROPS_ = PropertiesService.getScriptProperties();
 const CONFIG_SHEET_ = "Portal Config";
@@ -1243,6 +1243,27 @@ function lbArchive_(form, y, m) {
   if (hook.kind === "forum") payload.thread_name = clip_(form.title + " — " + month + " results", 100);
   const r = discordPost_(hook.url, payload, null); if (!r.ok) throw new Error(r.error);
   return { ok: true, month: month, total: total, people: ids.length };
+}
+// ---- MDT → FTO leaderboards: this month, last month and every month before, for each form that keeps a leaderboard ----
+// open to FTOs: Corporal (FTO in training) and up, plus admins / command
+function lbCanView_(acct) {
+  const lvl = (acctProfile_(acct) || {}).level; if (/^(owner|admin|command)$/i.test(str_(lvl))) return true;
+  const o = promoPeople_().find(x => x.id === acct.id); return !!(o && !o.trainee && o.idx >= 3);
+}
+function lbView_(acct) {
+  if (!lbCanView_(acct)) return { ok: false, error: "The FTO leaderboards are for FTOs (Corporal and up)." };
+  const cache = CacheService.getScriptCache(), ck = "lb_view_v1"; let out = null; const hit = bigGet_(ck); if (hit) { try { out = JSON.parse(hit); } catch (e) {} }
+  if (!out) {
+    const forms = (getConfig_().forms || []).filter(f => f.leaderboard && f.leaderboard.enabled), now = new Date(), names = {};
+    const who = id => { if (names[id]) return names[id]; let x = { n: id, cs: "" }; if (/^\d+$/.test(id)) { try { const p = rosterPerson_(id); if (p) x = { n: p.name, cs: p.callsign || "" }; } catch (e) {} } return (names[id] = x); };
+    out = { ok: true, at: Date.now(), forms: forms.map(f => { const months = [];
+      for (let k = 0; k < 13; k++) { const d = new Date(now.getFullYear(), now.getMonth() - k, 1), c = lbCounts_(f, d.getFullYear(), d.getMonth()), ids = Object.keys(c).sort((a, b) => c[b] - c[a]);
+        if (k > 1 && !ids.length) continue;
+        months.push({ y: d.getFullYear(), m: d.getMonth(), total: ids.reduce((n, i) => n + c[i], 0), rows: ids.map(i => Object.assign({ id: i, c: c[i] }, who(i))) }); }
+      return { id: f.id, title: f.title, icon: f.icon || "📋", color: f.color || "#3498db", lbTitle: (f.leaderboard.title || f.title + " Leaderboard"), months: months }; }) };
+    try { bigPut_(ck, JSON.stringify(out), 300); } catch (e) {}
+  }
+  return Object.assign({}, out, { me: acct.id });
 }
 // runs in the background: on the first check of a new month, post last month's results (once per month per form)
 function lbArchiveDue_() {
@@ -3317,6 +3338,7 @@ function unitAct_(d) {
   const m = me_(acct), a = d.action, who = id => builderPeople_().find(p => p.i === str_(id));
   if (a === "unitView") return unitView_(acct);
   if (a === "deptRoster") return deptRoster_(acct);
+  if (a === "lbView") return lbView_(acct);
   if (a === "unitKudos") {
     const to = who(d.to), msg = clip_(str_(d.msg), 300); if (!to) return { ok: false, error: "Pick an officer from the roster." }; if (to.i === m.id) return { ok: false, error: "Kudos are for someone else 🙂" }; if (msg.length < 3) return { ok: false, error: "Say what they did." };
     const ck = "kudo_" + m.id + "_" + to.i, c = CacheService.getScriptCache(); if (c.get(ck)) return { ok: false, error: "You just sent them kudos. Try again later." }; c.put(ck, "1", 3600);
@@ -3517,7 +3539,7 @@ function acctProfile_(acct) {
     forms: (() => { try { const pr = { level: level }; return getConfig_().forms.filter(f => (f.accessTabs || []).length && formAllowed_(f, acct, pr)).map(f => f.id); } catch (e) { return []; } })() };
 }
 // "View the MDT as…" (Admin → MDT Preview): a 1-hour read-only session that sees exactly what that officer sees
-const PV_READ_ = { deptRoster: 1, myCerts: 1, divCerts: 1, myDivision: 1, gearMdt: 1, divDisc: 1, divGear: 1, divSlots: 1, officerHome: 1, divMine: 1, myReportOpen: 1, cidMine: 1, cidList: 1, promoBoard: 1, pbBoard: 1, pbPreview: 1, obBoard: 1, obPreview: 1, unitView: 1, unitCheckScores: 1, recordsSearch: 1, quickRef: 1, acctMe: 1, acctVoice: 1, divView: 1, divOverview: 1 };
+const PV_READ_ = { lbView: 1, deptRoster: 1, myCerts: 1, divCerts: 1, myDivision: 1, gearMdt: 1, divDisc: 1, divGear: 1, divSlots: 1, officerHome: 1, divMine: 1, myReportOpen: 1, cidMine: 1, cidList: 1, promoBoard: 1, pbBoard: 1, pbPreview: 1, obBoard: 1, obPreview: 1, unitView: 1, unitCheckScores: 1, recordsSearch: 1, quickRef: 1, acctMe: 1, acctVoice: 1, divView: 1, divOverview: 1 };
 function previewOf_(token) {
   const t = offRead_(token, "PV"); if (!t) return null;
   const b = t.id.split(":"); return { id: b[0], level: LEVELS_.indexOf(b[1]) !== -1 ? b[1] : "", by: b.slice(2).join(":") };
@@ -4574,6 +4596,7 @@ function officerHome_(d) {
   out.promoMe = promoMine_(acct); mark_("promo");
   try { const A = pbAccess_(acct); out.pb = A.view ? { hc: A.hc, nominate: A.nominate, editor: A.editor } : null; } catch (e) { out.pb = null; }
   out.cdOwner = cdOwner_(acct);
+  try { out.ftoLb = lbCanView_(acct); } catch (e) { out.ftoLb = false; }
   try { out.myDivs = myDivisions_(acct.id); } catch (e) { out.myDivs = []; }
   // suspended / not cleared to activate in any of their divisions (fresh from the division records)
   try { const E = out.myDivs.length ? discAll_() : []; out.duties = out.myDivs.map(m => { const x = dutyOf_(E.filter(y => y.div === m.id), acct.id);
@@ -4976,7 +4999,7 @@ function handleAdmin_(d) {
   if (/^cd(Board|Scan|Apply)$/.test(a)) return cdHandle_(d);
   if (/^id(Board|Scan|Fix)$/.test(a)) return idHandle_(d);
   if (a === "builderLog") return builderLog_(d);
-  if (/^unit(View|Kudos|Award|Session|Join|SessionClose|CheckSave|CheckStart|CheckTake|CheckClose|CheckScores)$/.test(a) || a === "deptRoster") return unitAct_(d);
+  if (/^unit(View|Kudos|Award|Session|Join|SessionClose|CheckSave|CheckStart|CheckTake|CheckClose|CheckScores)$/.test(a) || a === "deptRoster" || a === "lbView") return unitAct_(d);
   if (a === "mdtBriefPost" || a === "mdtBriefAck") return mdtBrief_(d);
   if (a === "recordsSearch") return recordsSearch_(d);
   if (a === "quickRef") return quickRef_(d);
