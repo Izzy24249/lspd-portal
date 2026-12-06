@@ -698,6 +698,7 @@ const STATUS_TXT = { live: "Live", soon: "Coming soon", hidden: "Hidden" };
 /* ---------------- FORMS LIST ---------------- */
 function pageForms(page) {
   page.append(head("Forms", "Live forms appear on the portal home page. Coming-soon forms show as greyed-out cards. Hidden forms are only visible here. Drag order = home page order.",
+    h("button", { class: "btn ghost sm", title: "Re-count this month and update every form's leaderboard message in Discord (Global Operation Manual, Academy…)", onclick: refreshAllBoards }, "↻ Update leaderboards"),
     h("button", { class: "btn ghost sm", onclick: templateModal }, "+ From template"),
     h("button", { class: "btn primary sm", onclick: newForm }, "+ New form")));
   const body = h("div", { class: "sec" });
@@ -709,11 +710,24 @@ function pageForms(page) {
       h("td", { class: "t" }, h("b", { text: f.title }), h("span", { class: "mono", text: f.id + " · " + (f.blocks || []).length + " blocks" + (f.webhookId ? " · → " + hookName(f.webhookId) : " · no webhook") + " · section: " + (String(f.section || "").trim() || "Reports") })),
       h("td", {}, h("span", { class: "badge " + f.status, text: STATUS_TXT[f.status] || f.status })),
       h("td", {}, h("div", { class: "acts" },
+        f.leaderboard && f.leaderboard.enabled ? h("button", { class: "btn ghost sm", title: "Update this form's leaderboard in Discord", onclick: async ev => { const b = ev.currentTarget; b.disabled = true;
+          try { await api("leaderboardRefresh", { formId: f.id }); toast("✓ " + f.title + " leaderboard updated.", "ok"); } catch (err) { toast(err.message, "bad"); } b.disabled = false; } }, "↻ Leaderboard") : null,
         h("button", { class: "btn ghost sm", onclick: () => { EDIT = f.id; renderPage(); } }, "Edit"),
         ctrls(CFG.forms, i, { dup: dupForm, confirm: "Delete \"" + f.title + "\"? Its past submissions stay in the sheet." })))));
   });
   body.append(h("div", { class: "tablewrap" }, tbl));
   page.append(body);
+}
+// one button: refresh every form that keeps a leaderboard (GOM training, Academy evaluation…), one after another
+async function refreshAllBoards(e) {
+  const btn = e && e.currentTarget, L = CFG.forms.filter(f => f.leaderboard && f.leaderboard.enabled);
+  if (!L.length) return toast("No form has a leaderboard turned on yet. Edit the form → Leaderboard to turn it on.", "bad");
+  if (btn) { btn.disabled = true; btn.textContent = "Updating…"; }
+  const ok = [], bad = [];
+  for (const f of L) { try { await api("leaderboardRefresh", { formId: f.id }); ok.push(f.title); } catch (err) { bad.push(f.title + ": " + err.message); } }
+  if (btn) { btn.disabled = false; btn.textContent = "↻ Update leaderboards"; }
+  const off = CFG.forms.filter(f => /global operation|academy/i.test(f.title) && !(f.leaderboard && f.leaderboard.enabled)).map(f => f.title);
+  toast((ok.length ? "✓ Updated: " + ok.join(", ") + "." : "") + (bad.length ? " ⚠ " + bad.join(" · ") : "") + (off.length ? " (No leaderboard turned on for: " + off.join(", ") + ".)" : ""), bad.length ? "bad" : "ok");
 }
 function hookName(id) { const w = HOOKS.find(x => x.id === id); return w ? w.name : id + " (missing!)"; }
 function uniqueFormId(base) { let id = base, n = 2; while (CFG.forms.some(f => f.id === id)) id = base + "-" + n++; return id; }
