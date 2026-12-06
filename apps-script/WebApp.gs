@@ -21,7 +21,7 @@
  */
 
 // Bump when the website needs something new from this file. admin.html warns if this is behind.
-const BACKEND_VERSION = 186;
+const BACKEND_VERSION = 187;
 
 const PROPS_ = PropertiesService.getScriptProperties();
 const CONFIG_SHEET_ = "Portal Config";
@@ -1213,13 +1213,16 @@ function updateLeaderboard_(form) {
   const lb = form.leaderboard;
   const hook = webhookById_(lb.webhookId);
   if (!hook) throw new Error("leaderboard webhook not set");
-  const data = lbSheet_().getDataRange().getValues();
-  const now = new Date(), counts = {};
-  for (let i = 1; i < data.length; i++) {
-    const ts = new Date(data[i][0]), id = str_(data[i][2]);
-    if (data[i][1] !== form.id || !id || isNaN(ts)) continue;
-    if (ts.getMonth() === now.getMonth() && ts.getFullYear() === now.getFullYear()) counts[id] = (counts[id] || 0) + 1;
-  }
+  const now = new Date(), counts = {}, thisMonth = ts => ts.getMonth() === now.getMonth() && ts.getFullYear() === now.getFullYear();
+  // every submission of this form this month, from the MDT's report log (so reports filed before the leaderboard was turned on count too):
+  // the person in the counted field (e.g. the instructor / FTO) gets one
+  let found = 0; const keys = [lb.countField]; try { allFields_(form).forEach(f => { if (f.fillId && f.fillId === lb.countField) keys.push(f.id); }); } catch (e) {}
+  try { actRows_().forEach(r => { if (r.form !== form.id || !r.at || !thisMonth(new Date(r.at))) return; found++;
+    const p = (r.people || []).find(x => keys.indexOf(x.f) !== -1 && x.i); if (p) counts[p.i] = (counts[p.i] || 0) + 1; }); } catch (e) {}
+  if (!found) {   // older setup: the leaderboard's own log
+    const data = lbSheet_().getDataRange().getValues();
+    for (let i = 1; i < data.length; i++) { const ts = new Date(data[i][0]), id = str_(data[i][2]).replace(/^'/, "");
+      if (data[i][1] !== form.id || !id || isNaN(ts)) continue; if (thisMonth(ts)) counts[id] = (counts[id] || 0) + 1; } }
   const stamp = Utilities.formatDate(now, Session.getScriptTimeZone(), "MM/dd/yyyy 'at' h:mm a");
   let desc = (lb.heading ? lb.heading + "\n" : "") + "*Last updated: " + stamp + "*\n\n";
   const sorted = Object.keys(counts).sort((a, b) => counts[b] - counts[a]);
