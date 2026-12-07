@@ -21,7 +21,7 @@
  */
 
 // Bump when the website needs something new from this file. admin.html warns if this is behind.
-const BACKEND_VERSION = 191;
+const BACKEND_VERSION = 192;
 
 const PROPS_ = PropertiesService.getScriptProperties();
 const CONFIG_SHEET_ = "Portal Config";
@@ -941,8 +941,11 @@ function handleSubmit_(d) {
   const PEOPLE_RE = /detective|officer|instructor|trainee|supervisor|fto|lead|assist|unit|deputy|trooper|agent|member|reporting|arresting|filed by|handler|partner|pilot|crew|commander|supported/i;
   const groups = { id: [], info: [], people: [] }, statusItems = [];
   const emoji = !!form.discordEmoji, dateVal = (detailBlocks.find(d => d.type === "date") || {}).raw || "";
+  const linkLines = [];
   detailBlocks.forEach(d => {
     const L = d.label;
+    // web links (bodycam, evidence…) go in their own card after the narrative
+    if (d.type === "link") { if (d.raw) linkLines.push("**" + L.replace(/^label\s*:\s*/i, "") + "**\n" + d.raw); return; }
     let val = d.value || "—";
     if (d.type === "officer") val = (officersText_(d.raw) || "—").replace(" · ", "\n");                  // L-104 | Duzen / @Duzen
     else if (d.type === "officers") val = String(d.raw || "").split(";").map(e => e.trim()).filter(Boolean).map(e => {   // one per line: L-122 @Smith
@@ -997,7 +1000,8 @@ function handleSubmit_(d) {
   const LIMIT = 5900;
   const sizeOf = e => (e.title || "").length + (e.description || "").length + ((e.footer && e.footer.text) || "").length + (e.fields || []).reduce((n, f) => n + f.name.length + f.value.length, 0);
   const total = list => list.reduce((n, e) => n + sizeOf(e), 0);
-  const textCards = followTexts.map(t => ({ title: clip_("📝 " + t.title, 256), description: t.text, color: embedColor }));
+  if (linkLines.length) followTexts.push({ title: "ATTACHED LINKS", text: linkLines.join("\n\n"), icon: "🔗" });
+  const textCards = followTexts.map(t => ({ title: clip_((t.icon || "📝") + " " + t.title, 256), description: t.text, color: embedColor }));
   const allCards = embeds.concat(textCards);
   const messages = [];
   if (allCards.length <= 10 && total(allCards) <= LIMIT && textCards.every(c => c.description.length <= 4096)) {
@@ -1019,7 +1023,7 @@ function handleSubmit_(d) {
       if (cur.length) posts.push(cur);
       posts.forEach((parts, pi) => messages.push(parts.map((part, ci) => {
         const card = { description: part, color: embedColor };
-        if (ci === 0) card.title = clip_("📝 " + t.title + (posts.length > 1 ? " (" + (pi + 1) + "/" + posts.length + ")" : ""), 256);
+        if (ci === 0) card.title = clip_((t.icon || "📝") + " " + t.title + (posts.length > 1 ? " (" + (pi + 1) + "/" + posts.length + ")" : ""), 256);
         return card;
       })));
     });
