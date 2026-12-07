@@ -483,9 +483,10 @@
   }
   function mediaHTML(t) {
     const seen = {}, out = [];
-    (String(t || "").match(/https?:\/\/[^\s<>"']+/g) || []).forEach(u => { const x = u.replace(/[).,;]+$/, ""); if (seen[x]) return; seen[x] = 1; const e = mediaOf(x); if (e) out.push(`<figure class="rp-m">${e}<figcaption><a href="${esc(x)}" target="_blank" rel="noopener">🔗 Open in a new tab</a></figcaption></figure>`); });
-    return out.length ? `<div class="rp-media"><b>📎 Attached media</b>${out.join("")}</div>` : "";
+    (String(t || "").match(/https?:\/\/[^\s<>"']+/g) || []).forEach(u => { const x = u.replace(/[).,;]+$/, ""); if (seen[x]) return; seen[x] = 1; const e = mediaOf(x); if (e) out.push(`<figure class="rp-m">${e}<figcaption><a href="${esc(x)}" target="_blank" rel="noopener">🔗 Open in a new tab</a><button type="button" class="rp-big" title="Make it bigger / smaller">⤢ Bigger</button></figcaption></figure>`); });
+    return out.length ? `<div class="rp-media"><b>📎 Attached media</b><div class="rp-mg">${out.join("")}</div></div>` : "";
   }
+  document.addEventListener("click", e => { const b = e.target.closest && e.target.closest(".rp-big"); if (!b) return; const f = b.closest(".rp-m"); f.classList.toggle("big"); b.textContent = f.classList.contains("big") ? "⤡ Smaller" : "⤢ Bigger"; });
   function showMedia(box, t) {
     if (!box || !box.isConnected) return; let mb = box.nextElementSibling; if (!(mb && mb.classList.contains("rp-media-wrap"))) { mb = document.createElement("div"); mb.className = "rp-media-wrap"; box.after(mb); }
     const h = mediaHTML(t); if (mb.dataset.k !== h.length + "") { mb.innerHTML = h; mb.dataset.k = h.length + ""; }
