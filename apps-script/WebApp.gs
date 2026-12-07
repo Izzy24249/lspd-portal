@@ -21,7 +21,7 @@
  */
 
 // Bump when the website needs something new from this file. admin.html warns if this is behind.
-const BACKEND_VERSION = 192;
+const BACKEND_VERSION = 193;
 
 const PROPS_ = PropertiesService.getScriptProperties();
 const CONFIG_SHEET_ = "Portal Config";
@@ -1295,7 +1295,7 @@ function updateLeaderboard_(form) {
     desc += medal + " **" + name + "** — " + counts[id] + " submission" + (counts[id] === 1 ? "" : "s") + "\n";
   });
   const payload = { content: "", allowed_mentions: { parse: [] },
-    embeds: [{ title: clip_(lb.title || form.title + " Leaderboard", 256), description: clip_(desc, 4000), color: parseInt(String(form.color || "#3498db").replace("#", ""), 16) || 3447003 }] };
+    embeds: [{ title: clip_("📅 " + Utilities.formatDate(now, Session.getScriptTimeZone(), "MMMM yyyy") + " — " + (lb.title || form.title + " Leaderboard"), 256), description: clip_(desc, 4000), color: parseInt(String(form.color || "#3498db").replace("#", ""), 16) || 3447003 }] };
 
   const propKey = "LB_MSG_" + form.id;
   const msgId = str_(lb.messageId) || PROPS_.getProperty(propKey) || "";
