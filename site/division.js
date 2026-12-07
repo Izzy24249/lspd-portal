@@ -461,10 +461,12 @@
     const dv = DATA.division, no = r.no || r.formTitle;
     const stamp = r.grade ? `<span class="pp-stamp g">GRADE ${esc(r.grade)}</span>` : `<span class="pp-stamp">AWAITING GRADE</span>`;
     return `<div class="pp"><div class="pp-head"><img src="${esc(dv.logoUrl || "img/lspd-seal.png")}" alt="" onerror="this.onerror=null;this.src='img/lspd-seal.png'"><div><b>LSPD ${esc(dv.name.toUpperCase())}</b><small>${esc(("Official " + (r.formTitle || "report") + (no && no !== r.formTitle ? " · " + no : "")).toUpperCase())}</small></div>${stamp}</div>
-      <pre class="pp-body" data-full="${esc(r.id)}">${esc(text)}</pre></div>`;
+      <pre class="pp-body" data-full="${esc(r.id)}">${linkHTML(text)}</pre></div>`;
   }
+  // report text with its web links clickable (opens in a new tab)
+  const linkHTML = t => esc(t).replace(/https?:\/\/[^\s<>"']+/g, u => { const clean = u.replace(/[).,;]+$/, ""), rest = u.slice(clean.length); return `<a href="${clean}" target="_blank" rel="noopener noreferrer" class="rp-link">🔗 ${clean}</a>${rest}`; });
   function fullReport(id, box) {
-    const put = t => { if (box && box.isConnected) box.textContent = paperText(t); };
+    const put = t => { if (box && box.isConnected) box.innerHTML = linkHTML(paperText(t)); };
     if (FULL[id] != null) { put(FULL[id]); return; }
     put("Loading the full report…");
     api("divReport", { id: id }).then(x => {
@@ -473,7 +475,7 @@
       if (!x.printed && x.data && x.form && window.CaseFile) {
         try { t = CaseFile.text(x.form, x.data, { dept: "LSPD " + DATA.division.name, doc: "Official " + (x.form.title || "report"), number: r.no, filedBy: r.author ? (r.author.callsign ? r.author.callsign + " | " : "") + r.author.name : "", date: r.at ? new Date(r.at).toLocaleDateString() : "" }); } catch (e) {}
       }
-      FULL[id] = t; put(FULL[id]); document.querySelectorAll(`[data-full="${CSS.escape(id)}"]`).forEach(b => b.textContent = paperText(FULL[id]));
+      FULL[id] = t; put(FULL[id]); document.querySelectorAll(`[data-full="${CSS.escape(id)}"]`).forEach(b => b.innerHTML = linkHTML(paperText(FULL[id])));
     })
       .catch(e => put("Couldn't load the full report: " + e.message));
   }

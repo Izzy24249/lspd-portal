@@ -21,7 +21,7 @@
  */
 
 // Bump when the website needs something new from this file. admin.html warns if this is behind.
-const BACKEND_VERSION = 190;
+const BACKEND_VERSION = 191;
 
 const PROPS_ = PropertiesService.getScriptProperties();
 const CONFIG_SHEET_ = "Portal Config";
@@ -814,6 +814,8 @@ function handleSubmit_(d) {
     const nice = String(f.label || f.id).replace(/[:(].*$/, "").trim() || f.id;
     if (f.required && !v) return { ok: false, error: nice + " is required." };
     if (v && f.type === "discord_id" && !/^\d{15,21}$/.test(v)) return { ok: false, error: nice + " must be a Discord user ID (17-20 digits)." };
+    if (v && f.type === "link") { const u = /^https?:\/\//i.test(v) ? v : "https://" + v;   // a web link: bodycam clip, screenshot, document…
+      if (!/^https?:\/\/[^\s/$.?#][^\s<>"]*$/i.test(u) || u.length > 500) return { ok: false, error: nice + " must be a web link (https://…)." }; values[f.id] = u; }
   }
 
   const webhook = webhookById_(form.webhookId);
@@ -5492,7 +5494,7 @@ function maskWebhooks_() {
 // Server-side checks so a broken or malicious save can't wreck the live portal.
 function validateConfig_(c) {
   if (!c || !Array.isArray(c.forms)) throw new Error("Invalid config.");
-  const FIELD_TYPES = ["text", "number", "date", "time", "select", "discord_id", "case_number", "static", "officers", "officer"];
+  const FIELD_TYPES = ["text", "number", "date", "time", "select", "discord_id", "case_number", "static", "officers", "officer", "link"];
   const BLOCK_TYPES = ["banner", "fields", "strip", "text", "checklist", "repeater", "longtext"];
   const formIds = {};
   const out = { settings: {}, forms: [] };

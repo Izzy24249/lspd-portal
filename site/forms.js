@@ -93,6 +93,8 @@ window.Portal = (function () {
       case "officer":
       case "officers":
         return `<div class="ofc${f.type === "officer" ? " single" : ""}" data-ofc="${esc(f.id)}"${f.type === "officer" ? ' data-max="1"' : ""}><input type="hidden" data-f="${esc(f.id)}"><span class="ofc-chips"></span><input type="text" class="ofc-in" data-ofcin="${esc(f.id)}" autocomplete="off" placeholder="${f.type === "officer" ? "Search the roster…" : (fieldRoster(f) || ROSTER).length ? "Search the roster or type a Discord ID…" : "Type a name or Discord ID, then Enter…"}"></div>`;
+      case "link":   // a web link (bodycam clip, screenshot, document): opened from the report when it's graded
+        return `<input class="g${c}" type="url" inputmode="url" maxlength="500" data-f="${esc(f.id)}" placeholder="${esc(f.placeholder || "https://…")}" autocomplete="off">`;
       case "discord_id":
       case "number":
         return `<input class="g${c}" type="text" inputmode="${f.roster ? "text" : "numeric"}" maxlength="${f.type === "discord_id" ? (f.roster ? 80 : 21) : 30}" data-f="${esc(f.id)}"${ph}${rosterAttrs(f)}>`;

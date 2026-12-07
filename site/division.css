@@ -764,3 +764,4 @@ html,body.dc{overflow-x:hidden}
 .vt-r dl{display:grid;grid-template-columns:64px 1fr;gap:2px 8px;margin:0;font-size:12px}.vt-r dt{color:#8a9bbd}.vt-r dd{margin:0}
 .vt-rules{grid-column:1/-1;margin:4px 0 12px;padding:10px 14px;border-radius:10px;border:1px solid rgba(245,158,11,.45);background:rgba(245,158,11,.08);color:#fde68a;font-size:13px}
 .vt-rules b{font:700 11px "JetBrains Mono",monospace;letter-spacing:.14em}.vt-rules ul{margin:6px 0 0;padding-left:18px}
+.rp-link{color:#7dd3fc;text-decoration:underline;text-underline-offset:3px;word-break:break-all;font-weight:600}.rp-link:hover{color:#bae6fd}
