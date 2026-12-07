@@ -21,7 +21,7 @@
  */
 
 // Bump when the website needs something new from this file. admin.html warns if this is behind.
-const BACKEND_VERSION = 189;
+const BACKEND_VERSION = 190;
 
 const PROPS_ = PropertiesService.getScriptProperties();
 const CONFIG_SHEET_ = "Portal Config";
@@ -2175,7 +2175,7 @@ function cleanDivisions_(list, forms) {
       unitCol: colIndex_(d.unitCol) >= 0 ? str_(d.unitCol).toUpperCase() : "", positionCol: colIndex_(d.positionCol) >= 0 ? str_(d.positionCol).toUpperCase() : "",
       groupBy: ["position", "headings", "none"].indexOf(d.groupBy) !== -1 ? d.groupBy : "auto",
       quotaPts: Math.max(0, Math.min(500, parseInt(d.quotaPts, 10) || 0)), inactWeeks: d.inactWeeks == null || d.inactWeeks === "" ? 3 : Math.max(0, Math.min(8, parseInt(d.inactWeeks, 10) || 0)),
-      discWebhookId: clip_(str_(d.discWebhookId), 60), staff: (Array.isArray(d.staff) ? d.staff : []).map(x => str_(x).replace(/\D/g, "")).filter(x => /^\d{15,21}$/.test(x)).slice(0, 12) };
+      discWebhookId: clip_(str_(d.discWebhookId), 60), tagPending: str_(d.tagPending).replace(/\D/g, "").slice(0, 21), tagReviewed: str_(d.tagReviewed).replace(/\D/g, "").slice(0, 21), staff: (Array.isArray(d.staff) ? d.staff : []).map(x => str_(x).replace(/\D/g, "")).filter(x => /^\d{15,21}$/.test(x)).slice(0, 12) };
   });
 }
 // "Command, High Command, L-101" -> does any of these words appear in the officer's roster section, rank, callsign or name?
@@ -2777,7 +2777,7 @@ function divView_(d, me) {
   });
   // division leaders and assistants don't have a quota or report requirement either
   const STAFF = divStaff_(dv, officers); officers.forEach(o => { if (!o.exempt && o.id && STAFF.indexOf(o.id) !== -1) o.exempt = "Division leadership"; });
-  const out = { ok: true, division: Object.assign({}, dv, { staffIds: STAFF, discWebhookId: undefined }), divisions: divList_(), officers: officers, rosterError: rosterError, reports: reports, raceWeek: raceWeek_(), pts: RACE_PTS_,
+  const out = { ok: true, division: Object.assign({}, dv, { staffIds: STAFF, discWebhookId: undefined, tagSwap: !!(dv.tagReviewed && PROPS_.getProperty("BOT_TOKEN")) }), divisions: divList_(), officers: officers, rosterError: rosterError, reports: reports, raceWeek: raceWeek_(), pts: RACE_PTS_,
     forms: dv.forms.filter(f => formsById[f.id]).map(f => ({ id: f.id, title: formsById[f.id].title, icon: formsById[f.id].icon || "📄" })),
     weekStart: (cfg.settings.hours && cfg.settings.hours.weekStart != null) ? cfg.settings.hours.weekStart : 1, at: Date.now() };
   try { bigPut_(ck, JSON.stringify(out), 900); } catch (e) {}   // 15 min; cleared the moment a report is filed or graded
@@ -2934,7 +2934,11 @@ function divGrade_(d, me) {
   divClearCache_();
   logAdmin_(me.username, "division grade", (rec.no || rec.title) + " -> " + (grade || "cleared"));
   if (grade) try { const au = (rec.people || [])[0]; if (au && au.i) dm_(au.i, (grade === "R" ? "↩️ Your report **" + (rec.no || rec.title) + "** was returned for correction by " + by : "🏅 Your report **" + (rec.no || rec.title) + "** was graded **" + grade + "** by " + by) + (comments ? "\n> " + clip_(comments, 400) : "")); } catch (e) {}
-  if (clear || !d.post) return { ok: true };
+  // the report's forum post: swap the division's "Pending" tag for its "Command Review" tag (needs the MDT bot, with Manage Threads)
+  let tagNote = "";
+  if (!clear && d.reviewTag) { const dv0 = ((getConfig_().settings || {}).divisions || []).find(x => x.id === str_(d.division));
+    tagNote = threadTagSwap_(rec.threadId, dv0 && dv0.tagPending, dv0 && dv0.tagReviewed); }
+  if (clear || !d.post) return tagNote ? { ok: true, warning: tagNote } : { ok: true };
   // Discord: the report's own post gets a grade line, and a reply tags whoever filed it (and the tagged officers if asked)
   const wh = webhookById_(rec.webhookId);
   if (!wh || !(rec.messageId || rec.threadId)) return { ok: true, warning: "grade saved; this report's Discord post wasn't recorded, so nothing was posted" };
@@ -2960,7 +2964,21 @@ function divGrade_(d, me) {
     const r = discordPost_(wh.url, { content: clip_(msg, 1990), allowed_mentions: { parse: [], users: ids } }, rec.threadId || null);
     if (!r.ok) warning = "grade saved, but Discord said: " + r.error;
   } catch (e) { warning = "grade saved, but Discord couldn't be reached: " + errMsg_(e); }
+  if (tagNote) warning = warning ? warning + "; " + tagNote : tagNote;
   return warning ? { ok: true, warning: warning } : { ok: true };
+}
+// change a forum post's tags: take one off, put another on (Discord only lets a bot do this). "" when it worked, else why not.
+function threadTagSwap_(threadId, offId, onId) {
+  const tok = PROPS_.getProperty("BOT_TOKEN"); if (!tok) return "the tag wasn't changed: no MDT bot token is set (Admin → Extras)";
+  if (!threadId) return "the tag wasn't changed: this report's forum post wasn't recorded"; if (!onId) return "the tag wasn't changed: set this division's Command Review tag ID in Admin";
+  try { const H = { Authorization: "Bot " + tok };
+    const g = UrlFetchApp.fetch("https://discord.com/api/v10/channels/" + threadId, { headers: H, muteHttpExceptions: true });
+    if (g.getResponseCode() !== 200) return "the tag wasn't changed: Discord said " + g.getResponseCode() + (g.getResponseCode() === 403 || g.getResponseCode() === 404 ? " (is the bot in the server and allowed in that forum?)" : "");
+    let tags = (JSON.parse(g.getContentText()).applied_tags || []).filter(t => t !== offId && t !== onId); tags.push(onId); tags = tags.slice(-5);
+    const r = UrlFetchApp.fetch("https://discord.com/api/v10/channels/" + threadId, { method: "patch", contentType: "application/json", headers: H, muteHttpExceptions: true, payload: JSON.stringify({ applied_tags: tags }) });
+    if (r.getResponseCode() !== 200) return "the tag wasn't changed: Discord said " + r.getResponseCode() + (r.getResponseCode() === 403 ? " (the bot needs Manage Threads / Manage Posts in that forum)" : r.getResponseCode() === 400 ? " (check the tag IDs belong to that forum)" : "");
+    return "";
+  } catch (e) { return "the tag wasn't changed: " + errMsg_(e); }
 }
 // One report for reading/grading: the printed case file (CID page), and the answers + the form, so the page can lay it
 // out like the report writer. Reports logged before answers were saved get theirs back from the form's sheet tab.

@@ -1699,6 +1699,9 @@ function pageDivisions(page) {
           field("Quota in points per week", bind(dv, "quotaPts", { type: "number", set: v => Math.max(0, Math.min(500, Number(v) || 0)) }), "Division race points: report filed 10 · assist 4 · graded A +5 / B +3 / C +1. 20 = two reports a week (or one report and three assists). 0 = use the reports quota above."),
           field("Inactivity: weeks with 0 points before removal", bind(dv, "inactWeeks", { type: "number", set: v => Math.max(0, Math.min(8, Number(v) || 0)) }), "3 = warning after week 1, final notice after week 2, removal after week 3. LOA weeks don't count. 0 = off."),
           field("Post discipline to", bind(dv, "discWebhookId", { type: "select", options: hookOpts }), "Optional. Each warning / removal is posted there (the officer is tagged).")),
+        h("div", { class: "g2" },
+          field("Forum tag: Pending (tag ID)", bind(dv, "tagPending", { placeholder: "1294796677873401949", set: v => String(v).replace(/\D/g, ""), reflect: true }), "The tag reports start with in this division's forum. Discord Developer Mode → right-click the tag in the forum's settings → Copy ID."),
+          field("Forum tag: Command Review (tag ID)", bind(dv, "tagReviewed", { placeholder: "1294796677873401950", set: v => String(v).replace(/\D/g, ""), reflect: true }), "When a leader grades a report and leaves the box ticked, Pending is taken off and this tag is put on. Needs the MDT bot token (Extras) with Manage Posts in that forum.")),
         staffPicker(dv))));
   });
   page.append(h("div", { class: "sec", style: "display:grid;gap:10px" }, h("h3", { text: "Past reports" }),

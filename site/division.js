@@ -617,6 +617,7 @@
         <label class="gm-f"><span>Comments for the officer</span><textarea id="gmCm" maxlength="1500" placeholder="What was done well, what to fix next time…">${esc(r.comments || "")}</textarea></label>
         <label class="gm-f"><span>Graded by</span><input id="gmBy" maxlength="60" value="${esc(r.gradedBy || by)}"></label>
         <label class="gm-c${r.canPost ? "" : " dis"}"><input type="checkbox" id="gmPost" ${r.canPost ? "checked" : "disabled"}> Post to Discord: grade line on the report + a reply tagging ${esc(r.author ? r.author.name : "the officer")}${r.canPost ? "" : " <small>(this report's Discord post wasn't recorded" + (r.imported ? ": imported from the sheet" : "") + ")</small>"}</label>
+        ${DATA.division.tagSwap ? `<label class="gm-c"><input type="checkbox" id="gmTag" checked> Move the post from <b>Pending</b> to <b>Command Review</b> (forum tag)</label>` : ""}
         ${r.tagged.length ? `<label class="gm-c${r.canPost ? "" : " dis"}"><input type="checkbox" id="gmPing" ${DATA.division.pingTagged ? "checked" : ""} ${r.canPost ? "" : "disabled"}> Also tag the ${r.tagged.length} assisting officer${r.tagged.length === 1 ? "" : "s"}</label>` : ""}
         <div class="gm-b">${r.grade ? '<button type="button" class="dc-btn danger" id="gmClear">Remove grade</button>' : ""}<span></span><button type="button" class="dc-btn" data-mclose>Close</button>${nextUn ? '<button type="button" class="dc-btn" id="gmSaveNext" title="Save, then open the next report that needs a grade">Save &amp; next ›</button>' : ""}<button type="button" class="dc-btn ac" id="gmSave">Save grade</button></div>
         <p class="gm-keys">Keys: <b>A–F</b> pick a grade · <b>R</b> return for correction · <b>← →</b> previous / next report · <b>Esc</b> close</p>
@@ -633,7 +634,7 @@
       const gby = $("gmBy").value.trim(); store("dc:gradedBy", gby);
       const posted = !clear && !!($("gmPost") && $("gmPost").checked);
       try {
-        const res = await api("divGrade", { id: r.id, division: DATA.division.id, grade: pick, comments: $("gmCm").value.trim(), gradedBy: gby, clear: !!clear, post: posted, pingTagged: !!($("gmPing") && $("gmPing").checked) });
+        const res = await api("divGrade", { id: r.id, division: DATA.division.id, grade: pick, comments: $("gmCm").value.trim(), gradedBy: gby, clear: !!clear, post: posted, pingTagged: !!($("gmPing") && $("gmPing").checked), reviewTag: !clear && !!($("gmTag") && $("gmTag").checked) });
         Object.assign(r, clear ? { grade: "", gradedBy: "", comments: "", gradedAt: 0 } : { grade: pick, gradedBy: gby || ME.username, comments: $("gmCm").value.trim(), gradedAt: Date.now() });
         keep(DATA.division.id, DATA); closeModal(); drawAll(); if (!$("drawer").hidden) { const k = $("dpanel").dataset.key; if (k) openOfficer(k); }
         if (then) openGrade(then.id);
