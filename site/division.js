@@ -465,8 +465,33 @@
   }
   // report text with its web links clickable (opens in a new tab)
   const linkHTML = t => esc(t).replace(/https?:\/\/[^\s<>"']+/g, u => { const clean = u.replace(/[).,;]+$/, ""), rest = u.slice(clean.length); return `<a href="${clean}" target="_blank" rel="noopener noreferrer" class="rp-link">🔗 ${clean}</a>${rest}`; });
+  // links in a report played right there: pictures, videos, YouTube, Medal, Streamable, Twitch clips, Google Drive files.
+  // Anything else stays a plain link.
+  function mediaOf(u) {
+    let m, x = u.replace(/[).,;]+$/, "");
+    const host = (() => { try { return new URL(x).hostname.replace(/^www\./, ""); } catch (e) { return ""; } })(); if (!host) return null;
+    const ifr = (src, ratio) => `<div class="rp-vid"${ratio ? ` style="aspect-ratio:${ratio}"` : ""}><iframe src="${esc(src)}" allow="autoplay; encrypted-media; picture-in-picture; fullscreen" allowfullscreen loading="lazy" referrerpolicy="strict-origin-when-cross-origin"></iframe></div>`;
+    if (/\.(png|jpe?g|gif|webp|avif)(\?|$)/i.test(x) || (/^i\.imgur\.com$/.test(host) && !/\.(mp4|gifv)/i.test(x))) return `<a href="${esc(x)}" target="_blank" rel="noopener"><img class="rp-img" src="${esc(x)}" alt="" loading="lazy" referrerpolicy="no-referrer"></a>`;
+    if (/\.(mp4|webm|mov|m4v)(\?|$)/i.test(x) || /\.gifv$/i.test(x)) return `<video class="rp-video" src="${esc(x.replace(/\.gifv$/i, ".mp4"))}" controls preload="metadata" playsinline></video>`;
+    if ((m = /(?:youtube\.com\/(?:watch\?(?:.*&)?v=|shorts\/|live\/|embed\/)|youtu\.be\/)([\w-]{11})/.exec(x))) { const t = /[?&]t=(\d+)/.exec(x); return ifr("https://www.youtube-nocookie.com/embed/" + m[1] + (t ? "?start=" + t[1] : "")); }
+    if (/medal\.tv$/.test(host) && (m = /\/clips?\/([\w-]+)/.exec(x))) return ifr("https://medal.tv/clip/" + m[1] + "?autoplay=0&muted=0&loop=0");
+    if (/streamable\.com$/.test(host) && (m = /streamable\.com\/(?:e\/)?(\w+)/.exec(x))) return ifr("https://streamable.com/e/" + m[1]);
+    if ((m = /clips\.twitch\.tv\/([\w-]+)/.exec(x) || /twitch\.tv\/\w+\/clip\/([\w-]+)/.exec(x))) return ifr("https://clips.twitch.tv/embed?clip=" + m[1] + "&parent=" + location.hostname);
+    if (/drive\.google\.com$/.test(host) && (m = /\/file\/d\/([\w-]+)/.exec(x) || /[?&]id=([\w-]+)/.exec(x))) return ifr("https://drive.google.com/file/d/" + m[1] + "/preview");
+    if (/(cdn|media)\.discordapp\.(com|net)$/.test(host)) return /\.(mp4|webm|mov)/i.test(x) ? `<video class="rp-video" src="${esc(x)}" controls preload="metadata"></video>` : `<a href="${esc(x)}" target="_blank" rel="noopener"><img class="rp-img" src="${esc(x)}" alt="" loading="lazy"></a>`;
+    return null;
+  }
+  function mediaHTML(t) {
+    const seen = {}, out = [];
+    (String(t || "").match(/https?:\/\/[^\s<>"']+/g) || []).forEach(u => { const x = u.replace(/[).,;]+$/, ""); if (seen[x]) return; seen[x] = 1; const e = mediaOf(x); if (e) out.push(`<figure class="rp-m">${e}<figcaption><a href="${esc(x)}" target="_blank" rel="noopener">🔗 Open in a new tab</a></figcaption></figure>`); });
+    return out.length ? `<div class="rp-media"><b>📎 Attached media</b>${out.join("")}</div>` : "";
+  }
+  function showMedia(box, t) {
+    if (!box || !box.isConnected) return; let mb = box.nextElementSibling; if (!(mb && mb.classList.contains("rp-media-wrap"))) { mb = document.createElement("div"); mb.className = "rp-media-wrap"; box.after(mb); }
+    const h = mediaHTML(t); if (mb.dataset.k !== h.length + "") { mb.innerHTML = h; mb.dataset.k = h.length + ""; }
+  }
   function fullReport(id, box) {
-    const put = t => { if (box && box.isConnected) box.innerHTML = linkHTML(paperText(t)); };
+    const put = t => { if (box && box.isConnected) { box.innerHTML = linkHTML(paperText(t)); showMedia(box, t); } };
     if (FULL[id] != null) { put(FULL[id]); return; }
     put("Loading the full report…");
     api("divReport", { id: id }).then(x => {
@@ -475,7 +500,7 @@
       if (!x.printed && x.data && x.form && window.CaseFile) {
         try { t = CaseFile.text(x.form, x.data, { dept: "LSPD " + DATA.division.name, doc: "Official " + (x.form.title || "report"), number: r.no, filedBy: r.author ? (r.author.callsign ? r.author.callsign + " | " : "") + r.author.name : "", date: r.at ? new Date(r.at).toLocaleDateString() : "" }); } catch (e) {}
       }
-      FULL[id] = t; put(FULL[id]); document.querySelectorAll(`[data-full="${CSS.escape(id)}"]`).forEach(b => b.innerHTML = linkHTML(paperText(FULL[id])));
+      FULL[id] = t; put(FULL[id]); document.querySelectorAll(`[data-full="${CSS.escape(id)}"]`).forEach(b => { b.innerHTML = linkHTML(paperText(FULL[id])); showMedia(b, FULL[id]); });
     })
       .catch(e => put("Couldn't load the full report: " + e.message));
   }
