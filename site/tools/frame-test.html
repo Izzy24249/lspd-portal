@@ -1,0 +1,51 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="robots" content="noindex, nofollow">
+<title>Data Link frame test</title>
+<style>
+  * { box-sizing: border-box; }
+  body { margin: 0; font-family: system-ui, -apple-system, Segoe UI, Roboto, sans-serif; background: #0f1420; color: #e6e9ef; display: flex; flex-direction: column; height: 100vh; }
+  header { padding: 10px 14px; background: #161d2e; border-bottom: 1px solid #263049; display: flex; flex-wrap: wrap; gap: 8px; align-items: center; }
+  h1 { font-size: 15px; font-weight: 600; margin: 0 12px 0 0; }
+  button, a.btn { font: inherit; font-size: 13px; padding: 6px 12px; border-radius: 6px; border: 1px solid #34406a; background: #1d2740; color: #e6e9ef; cursor: pointer; text-decoration: none; }
+  button:hover, a.btn:hover { background: #26335a; }
+  .steps { padding: 8px 14px; font-size: 13px; line-height: 1.5; background: #121827; border-bottom: 1px solid #263049; }
+  .steps ol { margin: 4px 0; padding-left: 20px; }
+  .note { color: #9aa5bd; font-size: 12px; }
+  #wrap { flex: 1; position: relative; background: #fff; }
+  iframe { position: absolute; inset: 0; width: 100%; height: 100%; border: 0; }
+  #stat { font-size: 12px; color: #9aa5bd; margin-left: auto; }
+</style>
+</head>
+<body>
+<header>
+  <h1>Data Link frame test</h1>
+  <button id="reload">↻ Reload frame</button>
+  <a class="btn" id="newtab" target="_blank" rel="noopener">Open in new tab</a>
+  <span id="stat">Loading…</span>
+</header>
+<div class="steps">
+  <ol>
+    <li><b>Does it show?</b> If the white box says "refused to connect" or stays blank, the Data Link blocks framing. That's the answer.</li>
+    <li><b>Can you sign in inside the box?</b> Log in with a supervisor account right there in the frame.</li>
+    <li><b>Do you stay signed in?</b> Press "↻ Reload frame". Still logged in? Then also reload this whole page.</li>
+  </ol>
+  <div class="note">Try it on your PC (Chrome) and your phone. Tell Claude what happened on each step.</div>
+</div>
+<div id="wrap"><iframe id="f" title="Data Link" referrerpolicy="strict-origin-when-cross-origin"
+  allow="clipboard-write; fullscreen"></iframe></div>
+<script>
+  const URL_ = "https://portal.vanitydesigns.cloud/portal/lspd";
+  const f = document.getElementById("f"), stat = document.getElementById("stat");
+  document.getElementById("newtab").href = URL_;
+  let t0;
+  function load() { t0 = Date.now(); stat.textContent = "Loading…"; f.src = URL_ + (URL_.includes("?") ? "&" : "?") + "_ft=" + Date.now(); }
+  f.addEventListener("load", () => { stat.textContent = "Frame finished loading in " + ((Date.now() - t0) / 1000).toFixed(1) + "s (check that it shows the real page)"; });
+  document.getElementById("reload").onclick = load;
+  load();
+</script>
+</body>
+</html>
