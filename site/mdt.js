@@ -111,8 +111,8 @@
   addEventListener("message", e => { if (e.origin === location.origin && e.data && e.data.type === "lspd:filed") { toast("✓ " + (e.data.title || "Report") + " filed"); blip(1400); setTimeout(load, 1500); } });
 
   // ---------- router ----------
-  const VIEWS = ["home", "fleet", "uniforms", "records", "reference", "unit", "training", "reports", "sop", "promotions", "tracker", "board", "onbremove", "cadets", "mycerts", "idcheck", "roster", "ftolb"];
-  const TITLES = { home: ["TERMINAL", "Dashboard"], fleet: ["DEPARTMENT", "Fleet"], uniforms: ["DEPARTMENT", "Uniforms"], records: ["TERMINAL", "Records & BOLOs"], reference: ["TERMINAL", "Penal code"], unit: ["DEPARTMENT", "Kudos & awards"], training: ["DEPARTMENT", "Training"], reports: ["REPORTS", "File a report"], sop: ["DEPARTMENT", "Standard Operating Procedures"], promotions: ["DEPARTMENT", "Promotions"], tracker: ["DEPARTMENT", "Promotion tracker"], board: ["COMMAND", "Promotion board"], onbremove: ["COMMAND", "Onboarding removals"], cadets: ["OWNER", "Cadet roster check"], mycerts: ["TERMINAL", "My certifications"], idcheck: ["OWNER", "Discord ID check"], roster: ["DEPARTMENT", "Department roster"], ftolb: ["DEPARTMENT", "FTO leaderboards"] };
+  const VIEWS = ["home", "fleet", "uniforms", "records", "reference", "unit", "training", "reports", "sop", "promotions", "tracker", "board", "onbremove", "cadets", "mycerts", "idcheck", "roster", "ftolb", "builder"];
+  const TITLES = { home: ["TERMINAL", "Dashboard"], fleet: ["DEPARTMENT", "Fleet"], uniforms: ["DEPARTMENT", "Uniforms"], records: ["TERMINAL", "Records & BOLOs"], reference: ["TERMINAL", "Penal code"], unit: ["DEPARTMENT", "Kudos & awards"], training: ["DEPARTMENT", "Training"], reports: ["REPORTS", "File a report"], sop: ["DEPARTMENT", "Standard Operating Procedures"], promotions: ["DEPARTMENT", "Promotions"], tracker: ["DEPARTMENT", "Promotion tracker"], board: ["COMMAND", "Promotion board"], onbremove: ["COMMAND", "Onboarding removals"], cadets: ["OWNER", "Cadet roster check"], mycerts: ["TERMINAL", "My certifications"], idcheck: ["OWNER", "Discord ID check"], roster: ["DEPARTMENT", "Department roster"], ftolb: ["DEPARTMENT", "FTO leaderboards"], builder: ["REPORTS", "Report builder"] };
   const okView = v => VIEWS.indexOf(v) >= 0 || /^form:[\w-]+$/.test(v) || /^frame:[\w.-]+\.html$/.test(v) || /^mydiv:[\w-]+:(stats|record|certs|roster|vehicles|uniforms)$/.test(v);
   function go(v) { if (v === "tracker" && TRACK && TRACK.ok && Date.now() - (TRACK._t || 0) > 30000) loadTrack();   // fresh numbers each time it's opened
     VIEW = okView(v) ? v : "home"; if (decodeURIComponent(location.hash.slice(1)) !== VIEW) history.replaceState(null, "", "#" + VIEW); side.classList.remove("open"); draw(); window.scrollTo(0, 0); blip(); }
@@ -134,16 +134,17 @@
     return u;
   }
   function sopUrl() { return (DATA && DATA.sop) || "https://docs.google.com/document/d/1t4vHCiHS3xH2VTfDgOKRX3L7BeZyh8YrCLaC_bZTJqw/edit?tab=t.0"; }
-  function frameHTML(src, icon, title, sub, full) {
+  const BUILDER_URL = "https://classy-crumble-5e0a13.netlify.app/";   // the Chief's report builder, shown as-is
+  function frameHTML(src, icon, title, sub, full, loading) {
     return '<div class="formview"><div class="fv-bar"><span class="fi">' + esc(icon) + "</span><div><b>" + esc(title) + "</b><small>" + esc(sub) + '</small></div><span class="sp"></span><a class="btn ghost" href="' + esc(full || src.replace(/[?&]embed=1/, "")) + '" target="_blank" rel="noopener" title="Open in its own tab">↗ <span class="only-d">FULL PAGE</span></a></div>' +
-      '<div class="fv-frame"><div class="fv-load boot"><i></i>' + (full ? "LOADING SOP…" : "LOADING REPORT…") + '</div><iframe src="' + esc(src) + '" title="' + esc(title) + '" onload="this.previousElementSibling.style.opacity=0"></iframe></div></div>';
+      '<div class="fv-frame"><div class="fv-load boot"><i></i>' + (loading || (full ? "LOADING SOP…" : "LOADING REPORT…")) + '</div><iframe src="' + esc(src) + '" title="' + esc(title) + '" allow="clipboard-read; clipboard-write; fullscreen; storage-access" onload="this.previousElementSibling.style.opacity=0"></iframe></div></div>';
   }
   function draw() {
     const navKey = VIEW.indexOf("form:") === 0 ? "reports" : VIEW;
     document.querySelectorAll("[data-go]").forEach(a => a.classList.toggle("on", a.getAttribute("data-go") === navKey));
     document.querySelectorAll("[data-frame]").forEach(a => a.classList.toggle("on", "frame:" + a.getAttribute("data-frame") === VIEW));
     drawStrip();
-    const m = $("main"), framed = /^(form|frame):/.test(VIEW) || VIEW === "sop";
+    const m = $("main"), framed = /^(form|frame):/.test(VIEW) || VIEW === "sop" || VIEW === "builder";
     let t = TITLES[VIEW] || ["TERMINAL", "Dashboard"];
     if (VIEW.indexOf("form:") === 0) { const f = myForms().find(x => x.id === VIEW.slice(5)); t = ["REPORTS", f ? f.title : "Report"]; }
     if (VIEW.indexOf("mydiv:") === 0 && window.MDTMyDiv) t = MDTMyDiv.title(VIEW);
@@ -167,7 +168,8 @@
         if (!f) { m.__view = ""; m.innerHTML = '<div class="main-in"><div class="empty">That report isn\'t available to you.</div></div>'; return; }
         m.innerHTML = frameHTML(f.cid ? "cid.html?embed=1" : "forms.html?embed=1#" + f.id, f.icon, f.title, f.division ? f.division + " report" : (f.desc || "Filed straight to Discord and Division Command"));
         if (f.cid) { const bar = m.querySelector(".fv-bar"); if (bar) bar.remove(); }   // the case builder has its own header
-      } else if (VIEW === "sop") m.innerHTML = frameHTML(sopEmbed(sopUrl()), "📘", "LSPD SOP", "Policy, radio, pursuits, use of force", sopUrl());
+      } else if (VIEW === "builder") m.innerHTML = frameHTML(BUILDER_URL, "🚓", "LSPD Report Builder", "Warnings, citations, summons, arrests and incidents", BUILDER_URL, "LOADING REPORT BUILDER…");
+      else if (VIEW === "sop") m.innerHTML = frameHTML(sopEmbed(sopUrl()), "📘", "LSPD SOP", "Policy, radio, pursuits, use of force", sopUrl());
       else if (VIEW === "frame:division.html") {
         const dv = ((DATA && DATA.profile) || LS.json("lspd_prof") || {}).divisions || [];
         m.innerHTML = frameHTML("division.html?embed=1", "🛡️", "Division Command", dv.length ? "Grading, activity and officers · " + dv.length + " division" + (dv.length === 1 ? "" : "s") : "Grading, activity and officers");

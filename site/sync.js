@@ -80,4 +80,29 @@
     }).catch(function () {});
   }
   if (document.readyState === "loading") document.addEventListener("DOMContentLoaded", roster); else roster();
+
+  // ---------- inside the LSPD MDT: use the same saved profile / history / stats as the builder's own site ----------
+  // Browsers keep a framed site's saved data separate. Where the browser allows it (Chrome, Edge), ask once for the
+  // builder's normal saved data, copy it in, and keep the two in step. Safari keeps its own copy, as before.
+  (function () {
+    var framed = false; try { framed = window.top !== window.self; } catch (e) { framed = true; }
+    if (!framed || !document.requestStorageAccess) return;
+    var FLAG = "__lspd_shared_v1", PFX = /^lspd_/, ls = window.localStorage, H = null;
+    function keys(st) { var o = {}; try { for (var i = 0; i < st.length; i++) { var k = st.key(i); if (PFX.test(k)) o[k] = st.getItem(k); } } catch (e) {} return o; }
+    function start(h) {
+      if (!h || !h.localStorage || H) return; H = h.localStorage;
+      if (!ls.getItem(FLAG)) {                                   // first time in the MDT: bring the officer's saved data in
+        var src = keys(H), n = 0; for (var k in src) { try { ls.setItem(k, src[k]); n++; } catch (e) {} }
+        ls.setItem(FLAG, "1"); if (n) { location.reload(); return; }
+      }
+      var last = keys(ls);
+      function push() { var now = keys(ls); for (var k in now) if (now[k] !== last[k]) { try { H.setItem(k, now[k]); } catch (e) {} } last = now; }
+      setInterval(push, 3000); window.addEventListener("pagehide", push);
+      say("Using your saved builder profile", true);
+    }
+    function ask() { try { return document.requestStorageAccess({ localStorage: true }).then(start); } catch (e) { return Promise.reject(e); } }
+    ask().catch(function () {                                    // not allowed yet: ask on the officer's first click
+      document.addEventListener("pointerdown", function once() { document.removeEventListener("pointerdown", once, true); ask().catch(function () {}); }, true);
+    });
+  })();
 })();
