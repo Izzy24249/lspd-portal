@@ -16,7 +16,9 @@
   // a small one-line ribbon bar beside a name (the first few, highest first)
   function mini(rb, C) {
     const L = (rb || []).filter(x => C[x[0]]); if (!L.length) return "";
-    return '<span class="dr-mini" title="' + L.length + ' ribbon' + (L.length === 1 ? "" : "s") + '">' + L.slice(0, 6).map(x => M().ribbonSVG(C[x[0]], x[1], 22)).join("") + (L.length > 6 ? "<em>+" + (L.length - 6) + "</em>" : "") + "</span>";
+    const rows = [], first = L.length % 3 || 3; rows.push(L.slice(0, first)); for (let i = first; i < L.length; i += 3) rows.push(L.slice(i, i + 3));
+    return '<span class="dr-mini" title="' + L.length + ' ribbon' + (L.length === 1 ? "" : "s") + '">' +
+      rows.map(r => '<span class="dr-mrow">' + r.map(x => M().ribbonSVG(C[x[0]], x[1], 22)).join("") + "</span>").join("") + "</span>";
   }
   // the full rack, worn in rows of 3 (short row on top), with the names
   function rack(rb, C) {

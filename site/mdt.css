@@ -1158,7 +1158,7 @@ button.pbx-box:hover{border-color:var(--green)}
 .dr-r{display:grid;grid-template-columns:78px minmax(160px,1.4fr) 64px minmax(0,1fr) 140px 52px;gap:10px;align-items:center;padding:7px 10px;border-radius:9px;border:1px solid transparent}
 .dr-r:nth-child(even){background:rgba(255,255,255,.015)}.dr-r:hover{border-color:rgba(140,170,220,.14)}.dr-r.on{border-color:rgba(125,211,252,.35);background:rgba(125,211,252,.05)}
 .dr-r code{font:700 12.5px "JetBrains Mono",monospace;color:#7dd3fc}.dr-n{display:flex;align-items:center;gap:10px;min-width:0;flex-wrap:wrap}.dr-n b{font-weight:600;white-space:nowrap}
-.dr-mini{display:inline-flex;gap:2px;align-items:center}.dr-mini svg{display:block;border-radius:1px}.dr-mini em{font-style:normal;font-size:10.5px;color:var(--mute);margin-left:3px}
+.dr-mini{display:inline-flex;flex-direction:column;align-items:center;gap:1.5px;vertical-align:middle}.dr-mrow{display:flex;gap:1.5px;justify-content:center}.dr-mini svg{display:block;border-radius:1px;box-shadow:0 1px 2px rgba(0,0,0,.5)}
 .dr-b{font:600 12px "JetBrains Mono",monospace;color:var(--mute)}
 .dr-d{display:flex;gap:4px;flex-wrap:wrap}.dr-d i{font-style:normal;font-size:10.5px;font-weight:800;letter-spacing:.04em;padding:1px 7px;border-radius:5px;color:#fff;background:color-mix(in srgb,var(--c) 30%,transparent);border:1px solid color-mix(in srgb,var(--c) 60%,transparent)}
 .dr-s{white-space:nowrap;font-size:11px;font-weight:800;letter-spacing:.04em;text-transform:uppercase;padding:2px 9px;border-radius:999px;justify-self:start;border:1px solid rgba(140,170,220,.25);color:#c8d3ea}

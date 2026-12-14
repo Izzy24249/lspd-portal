@@ -21,7 +21,7 @@
  */
 
 // Bump when the website needs something new from this file. admin.html warns if this is behind.
-const BACKEND_VERSION = 194;
+const BACKEND_VERSION = 195;
 
 const PROPS_ = PropertiesService.getScriptProperties();
 const CONFIG_SHEET_ = "Portal Config";
@@ -317,7 +317,7 @@ function getRosterTab_(tabId, fresh, cols, cacheOnly, noExclude) {
         const k = p.id ? p.id + (same && same.length > 1 ? "|" + own(p) : "") : p.name.toLowerCase(); if (seen[k]) return; seen[k] = 1;
         const shownName = withCallsign_(p, calls);
         if (shownName !== p.name) out.withCallsign++;
-        const person = { name: clip_(shownName, 80), id: p.id, extra: clip_(p.extra, 80) };
+        const person = { name: clip_(cleanName_(shownName), 80), id: p.id, extra: clip_(p.extra, 80) };
         if (p.more) person.more = p.more;                                  // extra columns a form asked for (e.g. K9 name in J)
         if (p.sec) person.sec = p.sec;                                     // the roster's section heading above them (e.g. HIGH COMMAND)
         if (p.bil) person.bil = clip_(p.bil, 60);                          // the roster's own rank/billet column (K9 Officer II…), used for grouping
@@ -3310,19 +3310,19 @@ function ribbonGuide_(id, S) {
 // ---- MDT → Department roster: everyone on the Personnel roster (by rank) + cadets from Onboarding, with their divisions and ribbons ----
 //  no Discord IDs, strikes or pending columns. Cached 10 minutes.
 function deptRoster_(acct) {
-  const cache = CacheService.getScriptCache(), ck = "dept_roster_v1", hit = bigGet_(ck); if (hit) { try { return JSON.parse(hit); } catch (e) {} }
+  const cache = CacheService.getScriptCache(), ck = "dept_roster_v2", hit = bigGet_(ck); if (hit) { try { return JSON.parse(hit); } catch (e) {} }
   const book = rosterBook_(), groups = [], at = {}, people = [];
   const grp = (name, idx) => { if (!at[name]) { at[name] = { name: name, idx: idx, list: [], open: 0 }; groups.push(at[name]); } return at[name]; };
   const sh = book.getSheetByName(PERSONNEL_TAB_);
   if (sh && sh.getLastRow() > 1) { const D = sh.getRange(1, 1, sh.getLastRow(), Math.min(30, sh.getLastColumn())).getDisplayValues(), C = persCols_(D), H = C.hr >= 0 ? D[C.hr] : [];
     const col = re => H.findIndex(h => re.test(str_(h).trim())), act = col(/^activity$/i), badge = col(/^badge/i);
     for (let i = C.hr + 1; i < D.length; i++) { const b = str_(D[i][C.billet]).trim(); if (!b || /\[/.test(b)) continue; const idx = rankIndex_(b); if (idx < 0) continue;
-      const g = grp(b, idx), nm = str_(D[i][C.name]).trim(), id = str_(D[i][C.id]).replace(/\D/g, ""), cs = str_(D[i][C.cs]).trim();
+      const g = grp(b, idx), nm = cleanName_(str_(D[i][C.name]).trim()), id = str_(D[i][C.id]).replace(/\D/g, ""), cs = str_(D[i][C.cs]).trim();
       if (!nm) { g.open++; continue; }
       const p = { cs: cs, name: nm, badge: badge >= 0 ? str_(D[i][badge]).trim() : "", st: act >= 0 ? str_(D[i][act]).trim() : "", id: id }; g.list.push(p); people.push(p); } }
   const ob = book.getSheetByName(ONBOARD_TAB_);
   if (ob && ob.getLastRow() > 1) { const v = ob.getRange(1, 1, ob.getLastRow(), 9).getValues(), dv = ob.getRange(1, 1, ob.getLastRow(), 9).getDisplayValues(), g = grp("Cadets (Onboarding)", 99);
-    for (let i = 0; i < dv.length; i++) { const cs = str_(dv[i][0]).trim(), nm = str_(dv[i][2]).trim(), id = str_(dv[i][3]).replace(/\D/g, "");
+    for (let i = 0; i < dv.length; i++) { const cs = str_(dv[i][0]).trim(), nm = cleanName_(str_(dv[i][2]).trim()), id = str_(dv[i][3]).replace(/\D/g, "");
       if (!/^[A-Z]{1,3}-?\d{2,4}$/i.test(cs) || !nm || /^name$/i.test(nm)) { if (/^[A-Z]{1,3}-?\d{2,4}$/i.test(cs) && !nm) g.open++; continue; }
       const p = { cs: cs, name: nm, badge: "", st: v[i][7] === true ? "LOA" : "Cadet", id: id }; g.list.push(p); people.push(p); } }
   // divisions each person is on
