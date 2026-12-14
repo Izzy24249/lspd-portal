@@ -21,7 +21,7 @@
  */
 
 // Bump when the website needs something new from this file. admin.html warns if this is behind.
-const BACKEND_VERSION = 193;
+const BACKEND_VERSION = 194;
 
 const PROPS_ = PropertiesService.getScriptProperties();
 const CONFIG_SHEET_ = "Portal Config";
@@ -287,7 +287,7 @@ function rosterBook_() {
 const ROSTER_CACHE_SECONDS_ = 3600;  // kept warm every 10 minutes by warmRosters() so nobody waits on the sheet
 function getRosterTab_(tabId, fresh, cols, cacheOnly, noExclude) {
   cols = (cols || []).filter(c => colIndex_(c) >= 0);
-  const key = "roster_tab5_" + tabId + (cols.length ? "_" + cols.join("") : "") + (noExclude ? "_all" : ""), cache = CacheService.getScriptCache();
+  const key = "roster_tab6_" + tabId + (cols.length ? "_" + cols.join("") : "") + (noExclude ? "_all" : ""), cache = CacheService.getScriptCache();
   if (!fresh) { const hit = cache.get(key); if (hit) { try { return JSON.parse(hit); } catch (e) {} } }
   if (cacheOnly) return null;
   const r = ((getConfig_().settings || {}).roster) || {};
@@ -320,6 +320,7 @@ function getRosterTab_(tabId, fresh, cols, cacheOnly, noExclude) {
         const person = { name: clip_(shownName, 80), id: p.id, extra: clip_(p.extra, 80) };
         if (p.more) person.more = p.more;                                  // extra columns a form asked for (e.g. K9 name in J)
         if (p.sec) person.sec = p.sec;                                     // the roster's section heading above them (e.g. HIGH COMMAND)
+        if (p.bil) person.bil = clip_(p.bil, 60);                          // the roster's own rank/billet column (K9 Officer II…), used for grouping
         out.people.push(person);
       });
     }
@@ -542,6 +543,9 @@ function readRosterTab_(sh, isOut, info, warnings, opts) {
   if (nameCol < 0) { info.skipped = "no Name column"; return rows; }
   const head = shown[hr].map(h => String(h).toLowerCase());
   const extraCols = head.map((h, i) => /rank|title|position|role/.test(h) ? i : -1).filter(i => i >= 0 && i !== idCol && i !== nameCol && i !== callCol);
+  // a dedicated rank column ("Billet" / "Rank" / "Position") filled on every row: the real rank bands, used for grouping
+  let posCol = head.findIndex((h, i) => /^\s*billet\s*$/.test(h) && i !== idCol && i !== nameCol && i !== callCol);
+  if (posCol < 0) posCol = head.findIndex((h, i) => /^\s*(rank|position)\s*$/.test(h) && i !== idCol && i !== nameCol && i !== callCol);
   const statusCols = head.map((h, i) => /status|state|active|standing/.test(h) ? i : -1).filter(i => i >= 0 && i !== idCol && i !== nameCol);
   let inOutSection = false, section = "", afterHeading = false;
   const checkHidden = shown.length - hr <= 400;      // hidden rows = left the department (skipped on very long tabs)
@@ -561,7 +565,7 @@ function readRosterTab_(sh, isOut, info, warnings, opts) {
         (filled === 1 && !str_(shown[i][nameCol]) && /[A-Za-z]{3}/.test(t) && !/\|/.test(t)) ||   // a lone banner row ("Supervisory Pilots") with nothing in the name column
         (filled === 1 && !str_(shown[i][nameCol]) && (t.match(/\|/g) || []).length === 1 && t.length <= 50 && !afterHeading);   // "Detective | Major Crimes Unit (MCU)"
       // the line under a heading that describes the rank ("Advanced Handler: Elite tactical operator…") isn't a new section
-      if (heading && afterHeading && !isOut(t) && (t.length > 40 || /[:.;|]/.test(t))) continue;
+      if (heading && !isOut(t) && (t.length > 45 || /[:.;]/.test(t))) continue;
       if (heading) { afterHeading = true; inOutSection = isOut(t); if (!inOutSection) section = clip_(t.replace(/\s*\|\s*/g, " · ").replace(/\s*[([]\s*\d+\s*[)\]]\s*$/, "").replace(/\s*[-–:]\s*\d+\s*$/, ""), 60); continue; }
     }
     if (!filled) continue;
@@ -580,7 +584,7 @@ function readRosterTab_(sh, isOut, info, warnings, opts) {
     } else if (id && !/^\d{15,21}$/.test(id)) id = "";
     const more = {};
     (opts.moreCols || []).forEach(L => { const c = colIndex_(L), v = c >= 0 && c < shown[i].length ? str_(shown[i][c]) : ""; if (v) more[L] = clip_(v, 60); });
-    rows.push({ more: Object.keys(more).length ? more : undefined, name: name, id: id, cs: cs, extra: extraCols.map(c => str_(shown[i][c])).filter(Boolean).join(" · "), call: callKey_(cs || name), nm: nameKey_(name), sec: section || undefined });
+    rows.push({ more: Object.keys(more).length ? more : undefined, name: name, id: id, cs: cs, extra: extraCols.map(c => str_(shown[i][c])).filter(Boolean).join(" · "), call: callKey_(cs || name), nm: nameKey_(name), sec: section || undefined, bil: posCol >= 0 ? (str_(shown[i][posCol]).trim() || undefined) : undefined });
     if (!id) info.noId++;
   }
   return rows;
@@ -2102,7 +2106,7 @@ function actSheet_() {
   } else if (sh.getLastColumn() < ACT_HEAD_.length) sh.getRange(1, 1, 1, ACT_HEAD_.length).setValues([ACT_HEAD_]).setFontWeight("bold");   // sheets made before the Report column
   return sh;
 }
-function divClearCache_() { try { CacheService.getScriptCache().removeAll(((getConfig_().settings || {}).divisions || []).map(x => "div_view8_" + x.id + "_n")); } catch (e) {} }
+function divClearCache_() { try { CacheService.getScriptCache().removeAll(((getConfig_().settings || {}).divisions || []).map(x => "div_view9_" + x.id + "_n")); } catch (e) {} }
 // The script cache holds 100 KB per entry: bigger values are split over several entries ("key_n" says how many)
 function bigPut_(key, text, secs) {
   const cache = CacheService.getScriptCache(), size = 90000, n = Math.ceil(text.length / size);
@@ -2488,7 +2492,7 @@ function divExtra_(d, who) {
     if (!res.ok) return res;
     try { divAutoCertSync_(dv); } catch (e) {}
     divExtra_(Object.assign({}, d, { action: "divDiscIssue", discord: id, name: nm, callsign: res.to, type: "note", reason: "Added to " + dv.name + " at " + res.to + " (" + res.billet + ").", post: false }), who);
-    try { CacheService.getScriptCache().removeAll(["div_view8_" + dv.id + "_n", "roster_tab5_" + dv.rosterTabId, "roster_tab5_" + dv.rosterTabId + "_all", "roster_tab5_" + dv.rosterTabId + "_" + [divUnitCol_(dv), dv.positionCol].filter(Boolean).join(""), "div_hq_" + dv.id, "mydivs_" + id]); myDivBust_(dv); } catch (e) {}
+    try { CacheService.getScriptCache().removeAll(["div_view9_" + dv.id + "_n", "roster_tab6_" + dv.rosterTabId, "roster_tab6_" + dv.rosterTabId + "_all", "roster_tab6_" + dv.rosterTabId + "_" + [divUnitCol_(dv), dv.positionCol].filter(Boolean).join(""), "div_hq_" + dv.id, "mydivs2_" + id]); myDivBust_(dv); } catch (e) {}
     return res;
   }
   if (a === "divMove") {   // move / promote inside the division: into the next open callsign of the picked position
@@ -2523,7 +2527,7 @@ function divExtra_(d, who) {
     if (!res.ok) return res;
     try { divAutoCertSync_(dv); } catch (e) {}
     divExtra_(Object.assign({}, d, { action: "divDiscIssue", type: "note", reason: "Moved " + (res.from || "") + " → " + res.to + " (" + res.billet + ").", post: false }), who);
-    try { CacheService.getScriptCache().removeAll(["div_view8_" + dv.id + "_n", "roster_tab5_" + dv.rosterTabId, "roster_tab5_" + dv.rosterTabId + "_all", "roster_tab5_" + dv.rosterTabId + "_" + [divUnitCol_(dv), dv.positionCol].filter(Boolean).join(""), "div_hq_" + dv.id]); } catch (e) {}
+    try { CacheService.getScriptCache().removeAll(["div_view9_" + dv.id + "_n", "roster_tab6_" + dv.rosterTabId, "roster_tab6_" + dv.rosterTabId + "_all", "roster_tab6_" + dv.rosterTabId + "_" + [divUnitCol_(dv), dv.positionCol].filter(Boolean).join(""), "div_hq_" + dv.id]); } catch (e) {}
     return res;
   }
   if (a === "divRemove") {   // take them off the division's roster tab (their name and Discord ID cells), and log it
@@ -2543,7 +2547,7 @@ function divExtra_(d, who) {
     if (!res.ok) return res;
     const why = { inactive: "Inactive", discipline: "Discipline", resigned: "Resigned" }[str_(d.kind)] || "";
     divExtra_(Object.assign({}, d, { action: "divDiscIssue", type: d.kind === "resigned" ? "resigned" : "removal", reason: (why ? why + ": " : "") + (str_(d.reason).trim() || "Removed from " + dv.name + " (row " + res.row + " cleared on the roster)."), post: d.post }), who);
-    try { CacheService.getScriptCache().removeAll(["div_view8_" + dv.id + "_n", "roster_tab5_" + dv.rosterTabId, "roster_tab5_" + dv.rosterTabId + "_all", "roster_tab5_" + dv.rosterTabId + "_" + [divUnitCol_(dv), dv.positionCol].filter(Boolean).join(""), "div_hq_" + dv.id]); } catch (e) {}
+    try { CacheService.getScriptCache().removeAll(["div_view9_" + dv.id + "_n", "roster_tab6_" + dv.rosterTabId, "roster_tab6_" + dv.rosterTabId + "_all", "roster_tab6_" + dv.rosterTabId + "_" + [divUnitCol_(dv), dv.positionCol].filter(Boolean).join(""), "div_hq_" + dv.id]); } catch (e) {}
     return { ok: true, row: res.row };
   }
   if (a === "divGearSave") {
@@ -2600,7 +2604,7 @@ function gearSeedTeu_() {
 // the divisions whose roster tab has this officer on it
 function myDivisions_(id) {
   if (!id) return [];
-  const c = CacheService.getScriptCache(), ck = "mydivs_" + id, hit = c.get(ck); if (hit) { try { return JSON.parse(hit); } catch (e) {} }
+  const c = CacheService.getScriptCache(), ck = "mydivs2_" + id, hit = c.get(ck); if (hit) { try { return JSON.parse(hit); } catch (e) {} }
   const out = [];
   ((getConfig_().settings || {}).divisions || []).forEach(dv => { if (dv.rosterTabId == null) return;
     try { if ((getRosterTab_(dv.rosterTabId, false, [], false, false).people || []).some(p => p.id === id && !rosterVacant_(p))) out.push({ id: dv.id, name: dv.name, color: dv.color, logoUrl: dv.logoUrl }); } catch (e) {} });
@@ -2754,7 +2758,7 @@ function divView_(d, me) {
   const cfg = getConfig_(), divs = (cfg.settings || {}).divisions || [];
   const dv = divs.find(x => x.id === str_(d.division)) || divs[0];
   if (!dv) return { ok: true, divisions: [], me: { username: me.username, role: me.role } };
-  const cache = CacheService.getScriptCache(), ck = "div_view8_" + dv.id;   // (v153: unit column defaults)
+  const cache = CacheService.getScriptCache(), ck = "div_view9_" + dv.id;   // (v153: unit column defaults)
   if (!d.fresh) { const hit = bigGet_(ck); if (hit) { try { return dutyAttach_(Object.assign(JSON.parse(hit), { me: { username: me.username, role: me.role }, cached: true }), dv.id); } catch (e) {} } }
   // officers from the division's roster tab
   let officers = [], rosterError = "";
@@ -2763,9 +2767,9 @@ function divView_(d, me) {
     try { const t = getRosterTab_(dv.rosterTabId, !!d.fresh, [UC, dv.positionCol].filter(Boolean), false, false); rosterError = t.error || "";
       officers = (t.people || []).filter(p => !rosterVacant_(p)).map(p => { const rp = rosterName_(p.name), cs = rp.cs, nm = rp.n;
         const more = p.more || {}, unit = ((UC ? str_(more[UC]) : "") || rp.unit || "").toUpperCase(), rank = (dv.positionCol ? str_(more[dv.positionCol]) : "") || p.extra || "";
-        return { key: p.id ? "ID:" + p.id : "CS:" + (callKey_(cs) || nameKey_(nm)), name: nm, callsign: unit || cs, alt: unit && cs ? cs : "", id: p.id || "", section: p.sec || "", rank: rank,
+        return { key: p.id ? "ID:" + p.id : "CS:" + (callKey_(cs) || nameKey_(nm)), name: nm, callsign: unit || cs, alt: unit && cs ? cs : "", id: p.id || "", section: p.bil || p.sec || "", rank: rank,
           // honorary positions (Honorary Detective, Honorary TEU Officer, HCRU-…) don't have a quota or report requirement
-          exempt: exemptHit_(dv.exempt, [p.sec, rank, unit, cs, nm]) || (/honorary/i.test([p.sec, rank, p.extra].join(" ")) || /^H[A-Z0-9]{1,5}-\d/i.test(unit) ? "Honorary" : ""), loa: !!(p.id && LOA_[p.id]) }; });
+          exempt: exemptHit_(dv.exempt, [p.sec, p.bil, rank, unit, cs, nm]) || (/honorary/i.test([p.sec, p.bil, rank, p.extra].join(" ")) || /^H[A-Z0-9]{1,5}-\d/i.test(unit) ? "Honorary" : ""), loa: !!(p.id && LOA_[p.id]) }; });
     } catch (e) { rosterError = errMsg_(e); }
   } else rosterError = "No roster tab picked for this division yet (admin → Division Command).";
   const find = p => (p.i && officers.find(o => o.id === p.i)) || (callKey_(p.n) && officers.find(o => [o.callsign, o.alt].some(c => c && callKey_(c) === callKey_(p.n)))) || (nameKey_(p.n) && officers.find(o => nameKey_(o.name) === nameKey_(p.n))) || null;
@@ -5274,7 +5278,7 @@ function handleAdmin_(d) {
       next.version = Number(cur.version) + 1;
       writeConfig_(next, me.username);
       CacheService.getScriptCache().removeAll(["portal_roster", "roster_calls2"]);
-      const tabKeys = []; next.forms.forEach(f => (f.blocks || []).forEach(b => (b.fields || []).forEach(fd => { if (fd.rosterTabId != null && fd.rosterTabId !== "") tabKeys.push("roster_tab5_" + fd.rosterTabId); })));
+      const tabKeys = []; next.forms.forEach(f => (f.blocks || []).forEach(b => (b.fields || []).forEach(fd => { if (fd.rosterTabId != null && fd.rosterTabId !== "") tabKeys.push("roster_tab6_" + fd.rosterTabId); })));
       if (tabKeys.length) CacheService.getScriptCache().removeAll(tabKeys);
       promoClearCache_();                                  // progression setup may have changed
       divClearCache_();                                    // division setup may have changed
@@ -6424,10 +6428,10 @@ function pbPush_(A) {
   try { const c = CacheService.getScriptCache(); c.removeAll(["promo_people", "roster_calls2", "pb_open"].concat(out.done.map(p => "rp_" + p.id))); } catch (e) {}
   // (callsigns first, so the re-read roster shows the new ones; the other roster copies are dropped and rebuilt on next use)
   try { callsignMap_(true); const tid = rosterTabByName_(PERSONNEL_TAB_); if (tid != null) {
-    CacheService.getScriptCache().removeAll(["roster_tab5_" + tid + "_" + RANK_COL_ + "_all", "roster_tab5_" + tid, "roster_tab5_" + tid + "_" + RANK_COL_, "roster_tab5_" + tid + "_" + RANK_COL_ + TIG_COL_, "roster_tab5_" + tid + "_" + RANK_COL_ + TIG_COL_ + "_all"]);
+    CacheService.getScriptCache().removeAll(["roster_tab6_" + tid + "_" + RANK_COL_ + "_all", "roster_tab6_" + tid, "roster_tab6_" + tid + "_" + RANK_COL_, "roster_tab6_" + tid + "_" + RANK_COL_ + TIG_COL_, "roster_tab6_" + tid + "_" + RANK_COL_ + TIG_COL_ + "_all"]);
     getRosterTab_(tid, true, [RANK_COL_, TIG_COL_], false, true); }
     const oid = rosterTabByName_(ONBOARD_TAB_); if (oid != null && out.done.some(p => p.onb)) {
-      CacheService.getScriptCache().removeAll(["roster_tab5_" + oid + "_" + RANK_COL_ + "_all", "roster_tab5_" + oid, "roster_tab5_" + oid + "_" + RANK_COL_, "roster_tab5_" + oid + "_" + RANK_COL_ + TIG_COL_, "roster_tab5_" + oid + "_all", "roster_tab5_" + oid + "_" + RANK_COL_ + TIG_COL_ + "_all", "roster_tab5_" + oid + "_" + RANK_COL_ + TIG_COL_ + OB_DATE_COL_ + "_all"]);
+      CacheService.getScriptCache().removeAll(["roster_tab6_" + oid + "_" + RANK_COL_ + "_all", "roster_tab6_" + oid, "roster_tab6_" + oid + "_" + RANK_COL_, "roster_tab6_" + oid + "_" + RANK_COL_ + TIG_COL_, "roster_tab6_" + oid + "_all", "roster_tab6_" + oid + "_" + RANK_COL_ + TIG_COL_ + "_all", "roster_tab6_" + oid + "_" + RANK_COL_ + TIG_COL_ + OB_DATE_COL_ + "_all"]);
       getRosterTab_(oid, true, [RANK_COL_, TIG_COL_], false, true); } } catch (e) {}
   // the announcement (if High Command picked a channel)
   let warning = "";
@@ -6829,8 +6833,8 @@ function idHandle_(d) {
         cell.setNumberFormat("@").setValue(x.to); done.push(x.tab + " " + (x.cs || "") + " " + x.name); });
       SpreadsheetApp.flush(); return { ok: true, done: done, skipped: skipped }; });
     try { const c = CacheService.getScriptCache(); c.removeAll(["promo_people", "roster_calls2", "pb_open"]);
-      rosterBook_().getSheets().forEach(sh => { const t = sh.getSheetId(); c.removeAll(["roster_tab5_" + t, "roster_tab5_" + t + "_all", "roster_tab5_" + t + "_" + RANK_COL_, "roster_tab5_" + t + "_" + RANK_COL_ + "_all", "roster_tab5_" + t + "_" + RANK_COL_ + TIG_COL_, "roster_tab5_" + t + "_" + RANK_COL_ + TIG_COL_ + "_all"]); });
-      ((getConfig_().settings || {}).divisions || []).forEach(dv => { myDivBust_(dv); c.removeAll(["div_view8_" + dv.id + "_n", "div_top2_" + dv.id, "mydiv_certs_" + dv.id]); }); } catch (e) {}
+      rosterBook_().getSheets().forEach(sh => { const t = sh.getSheetId(); c.removeAll(["roster_tab6_" + t, "roster_tab6_" + t + "_all", "roster_tab6_" + t + "_" + RANK_COL_, "roster_tab6_" + t + "_" + RANK_COL_ + "_all", "roster_tab6_" + t + "_" + RANK_COL_ + TIG_COL_, "roster_tab6_" + t + "_" + RANK_COL_ + TIG_COL_ + "_all"]); });
+      ((getConfig_().settings || {}).divisions || []).forEach(dv => { myDivBust_(dv); c.removeAll(["div_view9_" + dv.id + "_n", "div_top2_" + dv.id, "mydiv_certs_" + dv.id]); }); } catch (e) {}
     return res;
   }
   // idBoard
@@ -6998,6 +7002,6 @@ function obPush_(A) {
   });
   if (!out.ok) return out;
   try { const c = CacheService.getScriptCache(); c.removeAll(["promo_people", "promo_view_onboard", "roster_calls2"]); const oid = rosterTabByName_(ONBOARD_TAB_);
-    if (oid != null) { c.removeAll(["roster_tab5_" + oid + "_" + RANK_COL_ + "_all", "roster_tab5_" + oid, "roster_tab5_" + oid + "_" + RANK_COL_, "roster_tab5_" + oid + "_" + RANK_COL_ + TIG_COL_, "roster_tab5_" + oid + "_all", "roster_tab5_" + oid + "_" + RANK_COL_ + TIG_COL_ + "_all", "roster_tab5_" + oid + "_" + RANK_COL_ + TIG_COL_ + OB_DATE_COL_ + "_all"]); } } catch (e) {}
+    if (oid != null) { c.removeAll(["roster_tab6_" + oid + "_" + RANK_COL_ + "_all", "roster_tab6_" + oid, "roster_tab6_" + oid + "_" + RANK_COL_, "roster_tab6_" + oid + "_" + RANK_COL_ + TIG_COL_, "roster_tab6_" + oid + "_all", "roster_tab6_" + oid + "_" + RANK_COL_ + TIG_COL_ + "_all", "roster_tab6_" + oid + "_" + RANK_COL_ + TIG_COL_ + OB_DATE_COL_ + "_all"]); } } catch (e) {}
   return { ok: true, removed: out.done.length, cleaned: out.cleaned, done: out.done.map(p => ({ callsign: p.callsign, officer: p.officer, toRow: p.toRow })), skipped: out.skipped.map(p => ({ callsign: p.callsign, officer: p.officer, error: p.error })) };
 }
