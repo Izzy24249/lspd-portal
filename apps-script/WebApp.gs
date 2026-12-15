@@ -21,7 +21,7 @@
  */
 
 // Bump when the website needs something new from this file. admin.html warns if this is behind.
-const BACKEND_VERSION = 195;
+const BACKEND_VERSION = 196;
 
 const PROPS_ = PropertiesService.getScriptProperties();
 const CONFIG_SHEET_ = "Portal Config";
@@ -6499,7 +6499,7 @@ function dpJobsApi_(d) {
         withLock_(() => { const J2 = dpJobsAll_().filter(x => x.id !== "loascan"); J2.push(nj); dpJobsPut_(J2); });
         const i = J.findIndex(x => x.id === "loascan"); if (i !== -1) J.splice(i, 1); J.push(Object.assign({}, nj)); } }
     try { const hb = JSON.parse(PROPS_.getProperty("DP_ADDON") || "{}"); if (now - (hb.at || 0) > 20000 || hb.v !== Number(d.v || 0)) PROPS_.setProperty("DP_ADDON", JSON.stringify({ v: Number(d.v || 0), at: now })); } catch (e) {}
-    const todo = J.filter(j => j.st === "queued" && (cdOk || !/^cd/.test(j.kind || "")) && (idOk || j.kind !== "idscan")).sort((a, b) => (a.at || 0) - (b.at || 0)).slice(0, 8);
+    const todo = J.filter(j => j.st === "queued" && (cdOk || !/^cd/.test(j.kind || "")) && (idOk || j.kind !== "idscan") && !(j.op && j.op.type === "release" && Number(d.v || 0) < 180)).sort((a, b) => (a.at || 0) - (b.at || 0)).slice(0, 8);
     if (todo.length) { todo.forEach(j => { j.st = "working"; j.at = now; j.step = "picked up by the add-on"; j.tries = (j.tries || 0) + 1; }); changed = true; }
     if (changed) withLock_(() => { const cur = dpJobsAll_(); J.forEach(j => { const i = cur.findIndex(x => x.id === j.id); if (i !== -1) cur[i] = j; }); dpJobsPut_(cur); return { ok: true }; });
     return { ok: true, jobs: todo.map(j => ({ id: j.id, kind: j.kind, discord: j.discord, name: j.name, from: j.from, to: j.to, op: j.op || null })) };
@@ -6696,10 +6696,12 @@ function cdPlan_(sheet, scan) {
     } else if (dp.id && want[dp.id]) { row.note = (dp.who || dp.id) + " is moved from here to " + want[dp.id];
     } else if (dp.id) {
       add("clear", { discord: dp.id, name: dp.who }, s.cs + " is empty on the sheet but the Data Link has " + (dp.who || dp.id));
+    } else if (/hold|reserv/i.test(dp.st)) {
+      add("release", {}, s.cs + " has no name on the Onboarding sheet but is on hold in the Data Link: remove the hold");
     } else row.ok = true;
     rows.push(row);
   });
-  const order = { clear: 0, move: 1, assign: 2, hold: 3 }; ops.sort((a, b) => order[a.type] - order[b.type]);
+  const order = { release: 0, clear: 0, move: 1, assign: 2, hold: 3 }; ops.sort((a, b) => order[a.type] - order[b.type]);
   return { rows: rows, ops: ops };
 }
 // ---- Discord ID check (owner only): the Data Link's Main + Cadets rosters say whose Discord ID sits in each callsign;

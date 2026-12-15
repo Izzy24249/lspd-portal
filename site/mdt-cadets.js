@@ -21,7 +21,7 @@
     const T = { queued: ["wait", "⏳ waiting for the add-on"], working: ["work", "🤖 " + (j.step || "working…")], done: ["ok", "✓ " + (j.msg || "done")], failed: ["bad", "⚠ " + (j.msg || "couldn't finish")] }[j.st] || ["wait", j.st];
     return '<span class="cd-job ' + T[0] + '">' + esc(T[1]) + "</span>";
   }
-  const TY = { clear: ["✖", "Clear", "no"], move: ["🔁", "Move", "warn"], assign: ["➕", "Add", "info"], hold: ["⏸", "Hold", "hold"] };
+  const TY = { clear: ["✖", "Clear", "no"], move: ["🔁", "Move", "warn"], assign: ["➕", "Add", "info"], hold: ["⏸", "Hold", "hold"], release: ["▶", "Release hold", "info"] };
   function html() {
     if (!B && !LOADING) load();
     let h = '<div class="cd-wrap"><div class="h2"><div><h1>CADET ROSTER CHECK</h1><p>The Google Sheet\'s Onboarding roster is the source of truth. The Data Link add-on reads the Data Link\'s <b>Cadets</b> roster, every spot that doesn\'t match is listed below, and the changes you leave ticked are made on the Data Link by the add-on. Officers who aren\'t in the Data Link yet get their spot put on hold.</p></div></div>';
