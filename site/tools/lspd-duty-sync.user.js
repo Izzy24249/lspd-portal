@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         LSPD MDT · Duty Portal sync
 // @namespace    https://lspdisthebest.net/
-// @version      1.8.0
+// @version      1.8.1
 // @description  Reads Data Link hours, shifts and reports for the LSPD MDT promotion board, and updates the Data Link roster after promotions are marked done in the MDT. Runs in your own logged-in browser; never sees your password.
 // @match        https://portal.vanitydesigns.cloud/portal/lspd*
 // @grant        GM_xmlhttpRequest
@@ -267,7 +267,7 @@
     if (op.type === "release") {   // empty on the sheet but held in the Data Link: take the hold off
       const row = spotRow(d, cs); if (!row) return cs + " isn't on the Cadets roster, left alone";
       if (stateOf(row) !== "hold") return cs + " isn't on hold any more, left alone";
-      step("releasing the hold on " + cs); await menuPick(d, row, /release|remove hold|clear hold|unhold|clear assignment|cancel hold/i); await confirmAny(d);
+      step("opening the actions menu on " + cs); await menuPick(d, row, /remove hold|release hold|unhold|clear hold|cancel hold|remove reservation|release spot/i); await confirmAny(d);
       if (!(await waitFor(() => { const r = spotRow(d, cs); return r && stateOf(r) !== "hold"; }, 15000))) throw new Error("couldn't release the hold on " + cs);
       return "released the hold on " + cs;
     }
@@ -309,7 +309,7 @@
   async function runJobs() {
     const key = get("key", ""); if (!key || RUNNING || get("paused", false)) return;
     const lk = get("lock", null); if (lk && lk.tab !== TAB && Date.now() - lk.at < 3 * 60e3) return;
-    const r = await send({ action: "dpJobs", key: key, v: 180 }); if (!r || !r.ok || !(r.jobs || []).length) return;
+    const r = await send({ action: "dpJobs", key: key, v: 181 }); if (!r || !r.ok || !(r.jobs || []).length) return;
     RUNNING = true; set("lock", { tab: TAB, at: Date.now() }); const beat = setInterval(() => set("lock", { tab: TAB, at: Date.now() }), 30e3);
     try {
       for (const job of r.jobs) {
