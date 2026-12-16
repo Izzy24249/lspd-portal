@@ -21,7 +21,7 @@
  */
 
 // Bump when the website needs something new from this file. admin.html warns if this is behind.
-const BACKEND_VERSION = 198;
+const BACKEND_VERSION = 199;
 
 const PROPS_ = PropertiesService.getScriptProperties();
 const CONFIG_SHEET_ = "Portal Config";
@@ -415,6 +415,7 @@ function warmRosters(opts) {
   step("division access", () => { const accTabs = {}; cfg.forms.forEach(f => (f.accessTabs || []).forEach(t => accTabs[t.id] = 1)); Object.keys(accTabs).forEach(id => tabIds_(Number(id), true)); });
   // division race on the MDT home: division rosters + standings
   const divs = (cfg.settings || {}).divisions || [];
+  if (divs.length) step("division tabs", () => divs.forEach(divHealTab_));
   if (divs.length) {
     step("division rosters", () => divs.forEach(dv => { if (dv.rosterTabId != null) getRosterTab_(dv.rosterTabId, true, [], false, false); }));
     step("race standings", () => { const ck = "div_hq_" + divs.map(x => x.id).join(",").slice(0, 200); CacheService.getScriptCache().remove(ck + "_n"); divOverview_(null, { username: "", role: "officer", key: "warm" }, true); });
@@ -2325,7 +2326,23 @@ function divCertExtra_(dv, set) {
   if (set) { PROPS_.setProperty(k, JSON.stringify(set.slice(0, 30))); return set; }
   try { return JSON.parse(PROPS_.getProperty(k) || "[]"); } catch (e) { return []; }
 }
+function divHealTab_(dv) {   // re-point a division at its roster tab by stored name when the tab id has drifted (re-imports/reorders change gids)
+  try {
+    if (!dv || dv.rosterTabId == null) return;
+    const want = str_(dv.rosterTabName || "").trim(); if (!want) return;
+    const sheets = rosterBook_().getSheets(), oldGid = Number(dv.rosterTabId);
+    const cur = sheets.find(x => x.getSheetId() === oldGid);
+    if (cur && cur.getName().trim() === want) return;                 // already pointed at the right-named tab
+    const byName = sheets.find(x => x.getName().trim() === want);
+    if (!byName || byName.getSheetId() === oldGid) return;            // no better tab to move to
+    dv.rosterTabId = byName.getSheetId();                             // fix the object this request is using
+    try { withLock_(() => { const cfg = getConfig_(), d2 = ((cfg.settings || {}).divisions || []).find(x => x.id === dv.id);
+      if (d2 && Number(d2.rosterTabId) !== byName.getSheetId()) { d2.rosterTabId = byName.getSheetId(); d2.rosterTabName = want; writeConfig_(cfg, "auto: roster tab re-point"); } }); } catch (e) {}   // persist once so it sticks
+    try { CacheService.getScriptCache().removeAll(["div_view9_" + dv.id + "_n", "roster_tab6_" + oldGid, "roster_tab6_" + byName.getSheetId(), "div_top2_" + dv.id]); myDivBust_(dv); } catch (e) {}
+  } catch (e) {}
+}
 function divLayout_(dv) {
+  divHealTab_(dv);
   if (dv.rosterTabId == null) return { error: "This division has no roster tab picked (Admin → Division Command)." };
   const sh = rosterBook_().getSheets().find(x => x.getSheetId() === Number(dv.rosterTabId)); if (!sh) return { error: "The division's roster tab wasn't found." };
   const v = sh.getDataRange().getDisplayValues(); let hr = -1;
@@ -2772,6 +2789,7 @@ function divView_(d, me) {
   const cfg = getConfig_(), divs = (cfg.settings || {}).divisions || [];
   const dv = divs.find(x => x.id === str_(d.division)) || divs[0];
   if (!dv) return { ok: true, divisions: [], me: { username: me.username, role: me.role } };
+  divHealTab_(dv);
   const cache = CacheService.getScriptCache(), ck = "div_view9_" + dv.id;   // (v153: unit column defaults)
   if (!d.fresh) { const hit = bigGet_(ck); if (hit) { try { return dutyAttach_(Object.assign(JSON.parse(hit), { me: { username: me.username, role: me.role }, cached: true }), dv.id); } catch (e) {} } }
   // officers from the division's roster tab
