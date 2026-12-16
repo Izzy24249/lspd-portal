@@ -21,7 +21,7 @@
  */
 
 // Bump when the website needs something new from this file. admin.html warns if this is behind.
-const BACKEND_VERSION = 196;
+const BACKEND_VERSION = 197;
 
 const PROPS_ = PropertiesService.getScriptProperties();
 const CONFIG_SHEET_ = "Portal Config";
@@ -3361,12 +3361,40 @@ function checkAdd_(title, by, qs, pass, draw, locked) {
     sh.appendRow([id, new Date(), cellSafe_(title), cellSafe_(by), JSON.stringify(qs), Math.max(1, Math.min(100, Number(pass) || 80)), false, Math.max(0, Math.min(qs.length, Number(draw) || 0)), !!locked]); return { ok: true }; });
   return id;
 }
+function trainRec_(acct) {   // FTO+: every person's training reports (GOM, Academy, evaluations), searchable by name
+  if (!lbCanView_(acct)) return { ok: false, error: "Training records are for FTOs (Corporal and up)." };
+  const forms = {}; (getConfig_().forms || []).forEach(f => { forms[f.id] = str_(f.title); });
+  const resultLine = s => { const L = String(s || "").split("\n"); for (let i = 0; i < L.length; i++) { const l = L[i], c = l.indexOf(":"); if (c > 0 && /complete|result|status|outcome|pass|grade/i.test(l.slice(0, c))) return clip_(l.trim(), 70); } return ""; };
+  const keyOf = (i, n) => i ? "id:" + i : (nameKey_(n) ? "nm:" + nameKey_(n) : "");
+  const people = {}, slot = k => people[k] || (people[k] = { id: "", name: "", cs: "", status: "", days: null, recs: [] });
+  // training reports, indexed under each tagged person
+  actRows_().forEach(r => { if (repKindOf_(r.form).k !== "train") return;
+    (r.people || []).forEach(p => { const k = keyOf(p.i, p.n); if (!k) return; const P = slot(k);
+      if (p.i && !P.id) P.id = p.i; if (p.n && !P.name) P.name = cleanName_(p.n);
+      P.recs.push({ at: r.at, title: clip_(r.title || forms[r.form] || "Training", 120), form: clip_(forms[r.form] || "", 60), result: resultLine(r.summary), by: clip_(r.gradedBy || "", 60) }); }); });
+  // current active + onboarding roster -> status, callsign, clean name
+  promoPeople_().forEach(o => { const k = "id:" + o.id, P = people[k];
+    if (P) { P.id = o.id; P.name = o.name || P.name; P.cs = o.callsign || P.cs; P.status = o.trainee ? "Onboarding" : "Active"; }
+    else if (o.trainee) { const Q = slot(k); Q.id = o.id; Q.name = o.name; Q.cs = o.callsign || ""; Q.status = "Onboarding"; } });
+  // onboarding cadets removed within ~30 days (kept findable)
+  try { const tm = rosterBook_().getSheetByName(OB_TERM_TAB_);
+    if (tm && tm.getLastRow() > 1) { const B = obTermBlocks_(tm), dd = tm.getRange(1, 1, tm.getLastRow(), 5).getDisplayValues();
+      B.blocks.forEach(b => { if (b.age == null || b.age > 30) return;
+        for (let rr = b.from; rr <= b.to; rr++) { const row = dd[rr - 1]; const cs = str_(row[0]).trim(), nm = cleanName_(str_(row[2]).trim()), id = str_(row[3]).replace(/\D/g, ""); if (!nm && !id) continue;
+          const k = keyOf(id, nm); if (!k) continue; const P = slot(k); if (!P.id && id) P.id = id; if (!P.name) P.name = nm; if (!P.cs) P.cs = cs;
+          if (!/^Active/.test(P.status)) { P.status = "Removed"; P.days = b.age; } } }); } } catch (e) {}
+  const list = Object.keys(people).map(k => { const P = people[k]; P.recs.sort((a, b) => b.at - a.at);
+    return { id: P.id, name: P.name, cs: P.cs, status: P.status || "Former", days: P.days, count: P.recs.length, recs: P.recs.slice(0, 80) }; })
+    .filter(p => p.name).sort((a, b) => a.name.localeCompare(b.name));
+  return { ok: true, people: list, at: Date.now() };
+}
 function unitAct_(d) {
   const acct = officerSession_(d.session); if (!acct) return { ok: false, error: "AUTH" };
   const m = me_(acct), a = d.action, who = id => builderPeople_().find(p => p.i === str_(id));
   if (a === "unitView") return unitView_(acct);
   if (a === "deptRoster") return deptRoster_(acct);
   if (a === "lbView") return lbView_(acct);
+  if (a === "trainRec") return trainRec_(acct);
   if (a === "unitKudos") {
     const to = who(d.to), msg = clip_(str_(d.msg), 300); if (!to) return { ok: false, error: "Pick an officer from the roster." }; if (to.i === m.id) return { ok: false, error: "Kudos are for someone else 🙂" }; if (msg.length < 3) return { ok: false, error: "Say what they did." };
     const ck = "kudo_" + m.id + "_" + to.i, c = CacheService.getScriptCache(); if (c.get(ck)) return { ok: false, error: "You just sent them kudos. Try again later." }; c.put(ck, "1", 3600);
@@ -5027,7 +5055,7 @@ function handleAdmin_(d) {
   if (/^cd(Board|Scan|Apply)$/.test(a)) return cdHandle_(d);
   if (/^id(Board|Scan|Fix)$/.test(a)) return idHandle_(d);
   if (a === "builderLog") return builderLog_(d);
-  if (/^unit(View|Kudos|Award|Session|Join|SessionClose|CheckSave|CheckStart|CheckTake|CheckClose|CheckScores)$/.test(a) || a === "deptRoster" || a === "lbView") return unitAct_(d);
+  if (/^unit(View|Kudos|Award|Session|Join|SessionClose|CheckSave|CheckStart|CheckTake|CheckClose|CheckScores)$/.test(a) || a === "deptRoster" || a === "lbView" || a === "trainRec") return unitAct_(d);
   if (a === "mdtBriefPost" || a === "mdtBriefAck") return mdtBrief_(d);
   if (a === "recordsSearch") return recordsSearch_(d);
   if (a === "quickRef") return quickRef_(d);
