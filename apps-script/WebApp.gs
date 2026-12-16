@@ -21,7 +21,7 @@
  */
 
 // Bump when the website needs something new from this file. admin.html warns if this is behind.
-const BACKEND_VERSION = 199;
+const BACKEND_VERSION = 200;
 
 const PROPS_ = PropertiesService.getScriptProperties();
 const CONFIG_SHEET_ = "Portal Config";
@@ -2523,7 +2523,7 @@ function divExtra_(d, who) {
     if (!res.ok) return res;
     try { divAutoCertSync_(dv); } catch (e) {}
     divExtra_(Object.assign({}, d, { action: "divDiscIssue", discord: id, name: nm, callsign: res.to, type: "note", reason: "Added to " + dv.name + " at " + res.to + " (" + res.billet + ").", post: false }), who);
-    try { CacheService.getScriptCache().removeAll(["div_view9_" + dv.id + "_n", "roster_tab6_" + dv.rosterTabId, "roster_tab6_" + dv.rosterTabId + "_all", "roster_tab6_" + dv.rosterTabId + "_" + [divUnitCol_(dv), dv.positionCol].filter(Boolean).join(""), "div_hq_" + dv.id, "mydivs2_" + id]); myDivBust_(dv); } catch (e) {}
+    try { CacheService.getScriptCache().removeAll(["div_view9_" + dv.id + "_n", "roster_tab6_" + dv.rosterTabId, "roster_tab6_" + dv.rosterTabId + "_all", "roster_tab6_" + dv.rosterTabId + "_" + [divUnitCol_(dv), dv.positionCol].filter(Boolean).join(""), "div_hq_" + dv.id, "mydivs3_" + id]); myDivBust_(dv); } catch (e) {}
     return res;
   }
   if (a === "divMove") {   // move / promote inside the division: into the next open callsign of the picked position
@@ -2635,9 +2635,9 @@ function gearSeedTeu_() {
 // the divisions whose roster tab has this officer on it
 function myDivisions_(id) {
   if (!id) return [];
-  const c = CacheService.getScriptCache(), ck = "mydivs2_" + id, hit = c.get(ck); if (hit) { try { return JSON.parse(hit); } catch (e) {} }
+  const c = CacheService.getScriptCache(), ck = "mydivs3_" + id, hit = c.get(ck); if (hit) { try { return JSON.parse(hit); } catch (e) {} }
   const out = [];
-  ((getConfig_().settings || {}).divisions || []).forEach(dv => { if (dv.rosterTabId == null) return;
+  ((getConfig_().settings || {}).divisions || []).forEach(dv => { divHealTab_(dv); if (dv.rosterTabId == null) return;
     try { if ((getRosterTab_(dv.rosterTabId, false, [], false, false).people || []).some(p => p.id === id && !rosterVacant_(p))) out.push({ id: dv.id, name: dv.name, color: dv.color, logoUrl: dv.logoUrl }); } catch (e) {} });
   try { c.put(ck, JSON.stringify(out), 900); } catch (e) {}
   return out;
