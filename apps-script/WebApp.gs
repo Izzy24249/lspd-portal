@@ -21,7 +21,7 @@
  */
 
 // Bump when the website needs something new from this file. admin.html warns if this is behind.
-const BACKEND_VERSION = 197;
+const BACKEND_VERSION = 198;
 
 const PROPS_ = PropertiesService.getScriptProperties();
 const CONFIG_SHEET_ = "Portal Config";
@@ -1239,11 +1239,11 @@ function lbArchive_(form, y, m) {
   const lb = form.leaderboard || {}, hook = webhookById_(lb.archiveWebhookId); if (!hook) throw new Error("Pick the channel for the monthly results first.");
   const counts = lbCounts_(form, y, m), ids = Object.keys(counts).sort((a, b) => counts[b] - counts[a]), total = ids.reduce((n, k) => n + counts[k], 0);
   const month = Utilities.formatDate(new Date(y, m, 15), Session.getScriptTimeZone(), "MMMM yyyy");
-  const who = id => { if (!/^\d+$/.test(id)) return id; try { const p = rosterPerson_(id); if (p) return (p.callsign ? p.callsign + " " : "") + p.name; } catch (e) {} return id; };
+  const who = id => { const r = lbNameOf_(id); return (r.former ? "Former FTO " : "") + (r.cs ? r.cs + " " : "") + r.n; };
   let desc = "**Final standings for " + month + "** · " + total + " submission" + (total === 1 ? "" : "s") + " by " + ids.length + " " + (ids.length === 1 ? "person" : "people") + "\n\n";
   if (!ids.length) desc += "_No submissions this month._";
   ids.forEach((id, j) => { const medal = j === 0 ? "🥇" : j === 1 ? "🥈" : j === 2 ? "🥉" : "**" + (j + 1) + ".**";
-    desc += medal + " " + (/^\d+$/.test(id) ? "<@" + id + ">" : id) + " — " + counts[id] + " submission" + (counts[id] === 1 ? "" : "s") + "\n"; });
+    const r = lbNameOf_(id); desc += medal + " " + (r.former ? "Former FTO " + r.n : (/^\d+$/.test(id) ? "<@" + id + ">" : id)) + " — " + counts[id] + " submission" + (counts[id] === 1 ? "" : "s") + "\n"; });
   const embed = { title: clip_((lb.title || form.title + " Leaderboard") + " — " + month + " results", 256), description: clip_(desc, 4000), color: parseInt(String(form.color || "#3498db").replace("#", ""), 16) || 3447003,
     footer: { text: "Archived " + Utilities.formatDate(new Date(), Session.getScriptTimeZone(), "MM/dd/yyyy h:mm a") + " · the live leaderboard starts over for the new month" } };
   if (ids.length) { const top = ids.slice(0, 12), chart = { type: "horizontalBar", data: { labels: top.map(id => clip_(who(id), 26)), datasets: [{ label: "Submissions", data: top.map(id => counts[id]), backgroundColor: String(form.color || "#3498db") }] },
@@ -1260,12 +1260,26 @@ function lbCanView_(acct) {
   const lvl = (acctProfile_(acct) || {}).level; if (/^(owner|admin|command)$/i.test(str_(lvl))) return true;
   const o = promoPeople_().find(x => x.id === acct.id); return !!(o && !o.trainee && o.idx >= 3);
 }
+var LOGNAME_MEMO_ = null;
+function logIdNames_() {   // Discord ID -> most recent name/callsign seen in the report log (for people no longer on the roster)
+  if (LOGNAME_MEMO_) return LOGNAME_MEMO_;
+  const m = {};
+  actRows_().forEach(r => (r.people || []).forEach(p => { if (!p.i || !p.n) return; const cur = m[p.i]; if (cur && cur.at >= r.at) return;
+    const rn = rosterName_(p.n); m[p.i] = { n: cleanName_(rn.n || p.n), cs: rn.cs || "", at: r.at }; }));
+  return (LOGNAME_MEMO_ = m);
+}
+function lbNameOf_(id) {   // { n, cs, former } for a leaderboard id; former = left the roster but known from past reports
+  if (!/^\d+$/.test(id)) return { n: id, cs: "", former: false };
+  try { const p = rosterPerson_(id); if (p) return { n: p.name, cs: p.callsign || "", former: false }; } catch (e) {}
+  const g = logIdNames_()[id]; if (g && g.n) return { n: g.n, cs: g.cs, former: true };
+  return { n: id, cs: "", former: false };
+}
 function lbView_(acct) {
   if (!lbCanView_(acct)) return { ok: false, error: "The FTO leaderboards are for FTOs (Corporal and up)." };
-  const cache = CacheService.getScriptCache(), ck = "lb_view_v1"; let out = null; const hit = bigGet_(ck); if (hit) { try { out = JSON.parse(hit); } catch (e) {} }
+  const cache = CacheService.getScriptCache(), ck = "lb_view_v2"; let out = null; const hit = bigGet_(ck); if (hit) { try { out = JSON.parse(hit); } catch (e) {} }
   if (!out) {
     const forms = (getConfig_().forms || []).filter(f => f.leaderboard && f.leaderboard.enabled), now = new Date(), names = {};
-    const who = id => { if (names[id]) return names[id]; let x = { n: id, cs: "" }; if (/^\d+$/.test(id)) { try { const p = rosterPerson_(id); if (p) x = { n: p.name, cs: p.callsign || "" }; } catch (e) {} } return (names[id] = x); };
+    const who = id => names[id] || (names[id] = lbNameOf_(id));
     out = { ok: true, at: Date.now(), forms: forms.map(f => { const months = [];
       for (let k = 0; k < 13; k++) { const d = new Date(now.getFullYear(), now.getMonth() - k, 1), c = lbCounts_(f, d.getFullYear(), d.getMonth()), ids = Object.keys(c).sort((a, b) => c[b] - c[a]);
         if (k > 1 && !ids.length) continue;
@@ -1295,7 +1309,7 @@ function updateLeaderboard_(form) {
   if (!sorted.length) desc += "_No submissions recorded for this month yet._";
   sorted.forEach((id, j) => {
     const medal = j === 0 ? "🥇" : j === 1 ? "🥈" : j === 2 ? "🥉" : "🔹";
-    const name = /^\d+$/.test(id) ? "<@" + id + ">" : id;
+    const r = lbNameOf_(id), name = r.former ? "Former FTO " + r.n : (/^\d+$/.test(id) ? "<@" + id + ">" : id);
     desc += medal + " **" + name + "** — " + counts[id] + " submission" + (counts[id] === 1 ? "" : "s") + "\n";
   });
   const payload = { content: "", allowed_mentions: { parse: [] },
