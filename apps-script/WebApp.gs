@@ -21,7 +21,7 @@
  */
 
 // Bump when the website needs something new from this file. admin.html warns if this is behind.
-const BACKEND_VERSION = 200;
+const BACKEND_VERSION = 201;
 
 const PROPS_ = PropertiesService.getScriptProperties();
 const CONFIG_SHEET_ = "Portal Config";
@@ -3400,8 +3400,8 @@ function trainRec_(acct) {   // FTO+: every person's training reports (GOM, Acad
   const keyOf = (i, n) => i ? "id:" + i : (nameKey_(n) ? "nm:" + nameKey_(n) : "");
   const people = {}, slot = k => people[k] || (people[k] = { id: "", name: "", cs: "", status: "", days: null, recs: [] });
   // training reports, indexed under each tagged person
-  actRows_().forEach(r => { if (repKindOf_(r.form).k !== "train") return;
-    (r.people || []).forEach(p => { const k = keyOf(p.i, p.n); if (!k) return; const P = slot(k);
+  actRows_().forEach(r => { if (repKindOf_(r.form).k !== "train") return; const seenP = {};
+    (r.people || []).forEach(p => { const k = keyOf(p.i, p.n); if (!k || seenP[k]) return; seenP[k] = 1; const P = slot(k);
       if (p.i && !P.id) P.id = p.i; if (p.n && !P.name) P.name = cleanName_(p.n);
       P.recs.push({ at: r.at, title: clip_(r.title || forms[r.form] || "Training", 120), form: clip_(forms[r.form] || "", 60), result: resultLine(r.summary), by: clip_(r.gradedBy || "", 60) }); }); });
   // current active + onboarding roster -> status, callsign, clean name
@@ -3415,7 +3415,11 @@ function trainRec_(acct) {   // FTO+: every person's training reports (GOM, Acad
         for (let rr = b.from; rr <= b.to; rr++) { const row = dd[rr - 1]; const cs = str_(row[0]).trim(), nm = cleanName_(str_(row[2]).trim()), id = str_(row[3]).replace(/\D/g, ""); if (!nm && !id) continue;
           const k = keyOf(id, nm); if (!k) continue; const P = slot(k); if (!P.id && id) P.id = id; if (!P.name) P.name = nm; if (!P.cs) P.cs = cs;
           if (!/^Active/.test(P.status)) { P.status = "Removed"; P.days = b.age; } } }); } } catch (e) {}
-  const list = Object.keys(people).map(k => { const P = people[k]; P.recs.sort((a, b) => b.at - a.at);
+  const dedupe = recs => { recs.sort((a, b) => a.at - b.at); const kept = [];
+    recs.forEach(r => { const dup = kept.find(x => x.form === r.form && x.title === r.title && Math.abs(x.at - r.at) <= 24 * 3600000);
+      if (dup) { if (!dup.by && r.by) dup.by = r.by; if (!dup.result && r.result) dup.result = r.result; return; } kept.push(r); });
+    return kept.sort((a, b) => b.at - a.at); };
+  const list = Object.keys(people).map(k => { const P = people[k]; P.recs = dedupe(P.recs);
     return { id: P.id, name: P.name, cs: P.cs, status: P.status || "Former", days: P.days, count: P.recs.length, recs: P.recs.slice(0, 80) }; })
     .filter(p => p.name).sort((a, b) => a.name.localeCompare(b.name));
   return { ok: true, people: list, at: Date.now() };
