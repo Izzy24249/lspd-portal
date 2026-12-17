@@ -21,7 +21,7 @@
  */
 
 // Bump when the website needs something new from this file. admin.html warns if this is behind.
-const BACKEND_VERSION = 201;
+const BACKEND_VERSION = 202;
 
 const PROPS_ = PropertiesService.getScriptProperties();
 const CONFIG_SHEET_ = "Portal Config";
@@ -1147,6 +1147,7 @@ function displayValue_(f, v) {
     const p = v.split("-");
     if (p.length === 3) return new Date(+p[0], +p[1] - 1, +p[2]).toLocaleDateString("en-US");
   }
+  if (f.type === "time") { const t = /^(\d{1,2}):(\d{2})/.exec(v); if (t) { let h = +t[1]; const ap = h < 12 ? "AM" : "PM"; h = h % 12 || 12; return h + ":" + t[2] + " " + ap; } }
   return v;
 }
 
