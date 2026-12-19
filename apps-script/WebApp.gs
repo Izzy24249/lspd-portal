@@ -21,7 +21,7 @@
  */
 
 // Bump when the website needs something new from this file. admin.html warns if this is behind.
-const BACKEND_VERSION = 202;
+const BACKEND_VERSION = 203;
 
 const PROPS_ = PropertiesService.getScriptProperties();
 const CONFIG_SHEET_ = "Portal Config";
@@ -1222,6 +1222,17 @@ function lbSheet_() {
   return sh;
 }
 
+// how many reports each person was the "check-off" person (supervising FTO who signed off) in one month
+function lbChecks_(form, y, m) {
+  const lb = form.leaderboard || {}, fields = Array.isArray(lb.checkFields) ? lb.checkFields : [], counts = {};
+  if (!fields.length) return counts;
+  const inM = ts => ts.getMonth() === m && ts.getFullYear() === y;
+  const keys = fields.slice(); try { allFields_(form).forEach(f => { if (f.fillId && fields.indexOf(f.fillId) !== -1) keys.push(f.id); }); } catch (e) {}
+  try { actRows_().forEach(r => { if (r.form !== form.id || !r.at || !inM(new Date(r.at))) return;
+    const ids = {}; (r.people || []).forEach(x => { if (x.i && keys.indexOf(x.f) !== -1) ids[x.i] = 1; });
+    Object.keys(ids).forEach(id => counts[id] = (counts[id] || 0) + 1); }); } catch (e) {}
+  return counts;
+}
 // how many submissions of a form each person (the leaderboard's counted field) has in one month (y, m = 0-11)
 function lbCounts_(form, y, m) {
   const lb = form.leaderboard || {}, counts = {}, inM = ts => ts.getMonth() === m && ts.getFullYear() === y;
@@ -1244,8 +1255,9 @@ function lbArchive_(form, y, m) {
   const who = id => { const r = lbNameOf_(id); return (r.former ? "Former FTO " : "") + (r.cs ? r.cs + " " : "") + r.n; };
   let desc = "**Final standings for " + month + "** · " + total + " submission" + (total === 1 ? "" : "s") + " by " + ids.length + " " + (ids.length === 1 ? "person" : "people") + "\n\n";
   if (!ids.length) desc += "_No submissions this month._";
-  ids.forEach((id, j) => { const medal = j === 0 ? "🥇" : j === 1 ? "🥈" : j === 2 ? "🥉" : "**" + (j + 1) + ".**";
-    const r = lbNameOf_(id); desc += medal + " " + (r.former ? "Former FTO " + r.n : (/^\d+$/.test(id) ? "<@" + id + ">" : id)) + " — " + counts[id] + " submission" + (counts[id] === 1 ? "" : "s") + "\n"; });
+  const checks = lbChecks_(form, y, m);
+  ids.forEach((id, j) => { const medal = j === 0 ? "🥇" : j === 1 ? "🥈" : j === 2 ? "🥉" : "**" + (j + 1) + ".**"; const ck = checks[id] || 0;
+    const r = lbNameOf_(id); desc += medal + " " + (r.former ? "Former FTO " + r.n : (/^\d+$/.test(id) ? "<@" + id + ">" : id)) + " — " + counts[id] + " submission" + (counts[id] === 1 ? "" : "s") + (ck ? " · " + ck + " check-off" + (ck === 1 ? "" : "s") : "") + "\n"; });
   const embed = { title: clip_((lb.title || form.title + " Leaderboard") + " — " + month + " results", 256), description: clip_(desc, 4000), color: parseInt(String(form.color || "#3498db").replace("#", ""), 16) || 3447003,
     footer: { text: "Archived " + Utilities.formatDate(new Date(), Session.getScriptTimeZone(), "MM/dd/yyyy h:mm a") + " · the live leaderboard starts over for the new month" } };
   if (ids.length) { const top = ids.slice(0, 12), chart = { type: "horizontalBar", data: { labels: top.map(id => clip_(who(id), 26)), datasets: [{ label: "Submissions", data: top.map(id => counts[id]), backgroundColor: String(form.color || "#3498db") }] },
@@ -1278,14 +1290,15 @@ function lbNameOf_(id) {   // { n, cs, former } for a leaderboard id; former = l
 }
 function lbView_(acct) {
   if (!lbCanView_(acct)) return { ok: false, error: "The FTO leaderboards are for FTOs (Corporal and up)." };
-  const cache = CacheService.getScriptCache(), ck = "lb_view_v2"; let out = null; const hit = bigGet_(ck); if (hit) { try { out = JSON.parse(hit); } catch (e) {} }
+  const cache = CacheService.getScriptCache(), ck = "lb_view_v3"; let out = null; const hit = bigGet_(ck); if (hit) { try { out = JSON.parse(hit); } catch (e) {} }
   if (!out) {
     const forms = (getConfig_().forms || []).filter(f => f.leaderboard && f.leaderboard.enabled), now = new Date(), names = {};
     const who = id => names[id] || (names[id] = lbNameOf_(id));
     out = { ok: true, at: Date.now(), forms: forms.map(f => { const months = [];
-      for (let k = 0; k < 13; k++) { const d = new Date(now.getFullYear(), now.getMonth() - k, 1), c = lbCounts_(f, d.getFullYear(), d.getMonth()), ids = Object.keys(c).sort((a, b) => c[b] - c[a]);
+      for (let k = 0; k < 13; k++) { const d = new Date(now.getFullYear(), now.getMonth() - k, 1), c = lbCounts_(f, d.getFullYear(), d.getMonth()), ch = lbChecks_(f, d.getFullYear(), d.getMonth());
+        const ids = Object.keys(Object.assign({}, c, ch)).filter(i => (c[i] || 0) || (ch[i] || 0)).sort((a, b) => (c[b] || 0) - (c[a] || 0) || (ch[b] || 0) - (ch[a] || 0));
         if (k > 1 && !ids.length) continue;
-        months.push({ y: d.getFullYear(), m: d.getMonth(), total: ids.reduce((n, i) => n + c[i], 0), rows: ids.map(i => Object.assign({ id: i, c: c[i] }, who(i))) }); }
+        months.push({ y: d.getFullYear(), m: d.getMonth(), total: ids.reduce((n, i) => n + (c[i] || 0), 0), checks: ids.reduce((n, i) => n + (ch[i] || 0), 0), rows: ids.map(i => Object.assign({ id: i, c: c[i] || 0, chk: ch[i] || 0 }, who(i))) }); }
       return { id: f.id, title: f.title, icon: f.icon || "📋", color: f.color || "#3498db", lbTitle: (f.leaderboard.title || f.title + " Leaderboard"), months: months }; }) };
     try { bigPut_(ck, JSON.stringify(out), 300); } catch (e) {}
   }
@@ -1304,15 +1317,15 @@ function updateLeaderboard_(form) {
   const lb = form.leaderboard;
   const hook = webhookById_(lb.webhookId);
   if (!hook) throw new Error("leaderboard webhook not set");
-  const now = new Date(), counts = lbCounts_(form, now.getFullYear(), now.getMonth());
+  const now = new Date(), counts = lbCounts_(form, now.getFullYear(), now.getMonth()), checks = lbChecks_(form, now.getFullYear(), now.getMonth());
   const stamp = Utilities.formatDate(now, Session.getScriptTimeZone(), "MM/dd/yyyy 'at' h:mm a");
   let desc = (lb.heading ? lb.heading + "\n" : "") + "*Last updated: " + stamp + "*\n\n";
-  const sorted = Object.keys(counts).sort((a, b) => counts[b] - counts[a]);
+  const sorted = Object.keys(Object.assign({}, counts, checks)).filter(i => (counts[i] || 0) || (checks[i] || 0)).sort((a, b) => (counts[b] || 0) - (counts[a] || 0) || (checks[b] || 0) - (checks[a] || 0));
   if (!sorted.length) desc += "_No submissions recorded for this month yet._";
   sorted.forEach((id, j) => {
     const medal = j === 0 ? "🥇" : j === 1 ? "🥈" : j === 2 ? "🥉" : "🔹";
-    const r = lbNameOf_(id), name = r.former ? "Former FTO " + r.n : (/^\d+$/.test(id) ? "<@" + id + ">" : id);
-    desc += medal + " **" + name + "** — " + counts[id] + " submission" + (counts[id] === 1 ? "" : "s") + "\n";
+    const r = lbNameOf_(id), name = r.former ? "Former FTO " + r.n : (/^\d+$/.test(id) ? "<@" + id + ">" : id), c = counts[id] || 0, ck = checks[id] || 0;
+    desc += medal + " **" + name + "** — " + c + " submission" + (c === 1 ? "" : "s") + (ck ? " · " + ck + " check-off" + (ck === 1 ? "" : "s") : "") + "\n";
   });
   const payload = { content: "", allowed_mentions: { parse: [] },
     embeds: [{ title: clip_("📅 " + Utilities.formatDate(now, Session.getScriptTimeZone(), "MMMM yyyy") + " — " + (lb.title || form.title + " Leaderboard"), 256), description: clip_(desc, 4000), color: parseInt(String(form.color || "#3498db").replace("#", ""), 16) || 3447003 }] };
@@ -5662,6 +5675,7 @@ function validateConfig_(c) {
     }
     if (f.leaderboard && f.leaderboard.enabled) {
       if (!f.leaderboard.countField || !keys[f.leaderboard.countField]) throw new Error(f.title + ": pick which Discord ID field the leaderboard counts.");
+      f.leaderboard.checkFields = (Array.isArray(f.leaderboard.checkFields) ? f.leaderboard.checkFields : []).filter(k => keys[k] && k !== f.leaderboard.countField).slice(0, 10);
     }
     f.status = ["live", "soon", "hidden"].indexOf(f.status) === -1 ? "hidden" : f.status;
     f.minLevel = ["officer", "fto", "leader", "command", "admin"].indexOf(str_(f.minLevel)) === -1 ? "" : str_(f.minLevel);

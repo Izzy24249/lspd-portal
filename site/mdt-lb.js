@@ -14,10 +14,10 @@
   function board(f, mo) {
     if (!mo) return '<p class="lb-none">No data for that month.</p>';
     if (!mo.rows.length) return '<p class="lb-none">No submissions in ' + esc(mName(mo)) + " yet.</p>";
-    const top = mo.rows.slice(0, 3), max = mo.rows[0].c, me = D.me;
+    const top = mo.rows.slice(0, 3), max = Math.max(1, mo.rows[0].c), me = D.me;
     const pod = '<div class="lb-pod">' + [1, 0, 2].map(i => top[i] ? '<div class="lb-p p' + (i + 1) + (top[i].id === me ? " me" : "") + '"><span>' + ["🥇", "🥈", "🥉"][i] + "</span><b>" + (top[i].former ? "Former FTO " : "") + esc(top[i].n) + "</b><small>" + esc(top[i].cs) + "</small><em>" + top[i].c + "</em></div>" : "").join("") + "</div>";
-    const list = '<ol class="lb-list">' + mo.rows.map((r, i) => '<li class="' + (r.id === me ? "me" : "") + '"><i>' + (i + 1) + "</i><code>" + esc(r.cs || "—") + "</code><b>" + (r.former ? "Former FTO " : "") + esc(r.n) + (r.id === me ? " <small>(you)</small>" : "") + '</b><span class="lb-bar"><span style="width:' + Math.max(4, Math.round(r.c / max * 100)) + '%;background:' + esc(f.color) + '"></span></span><em>' + r.c + "</em></li>").join("") + "</ol>";
-    return '<div class="lb-tot">' + mo.total + " submission" + (mo.total === 1 ? "" : "s") + " · " + mo.rows.length + " " + (mo.rows.length === 1 ? "person" : "people") + "</div>" + pod + list;
+    const list = '<ol class="lb-list">' + mo.rows.map((r, i) => '<li class="' + (r.id === me ? "me" : "") + '"><i>' + (i + 1) + "</i><code>" + esc(r.cs || "—") + "</code><b>" + (r.former ? "Former FTO " : "") + esc(r.n) + (r.id === me ? " <small>(you)</small>" : "") + '</b><span class="lb-bar"><span style="width:' + Math.max(4, Math.round(r.c / max * 100)) + '%;background:' + esc(f.color) + '"></span></span><em>' + r.c + "</em>" + (r.chk ? '<em class="lb-chk" title="Checked off">' + r.chk + ' \u2713</em>' : "") + "</li>").join("") + "</ol>";
+    return '<div class="lb-tot">' + mo.total + " submission" + (mo.total === 1 ? "" : "s") + (mo.checks ? " · " + mo.checks + " check-off" + (mo.checks === 1 ? "" : "s") : "") + " · " + mo.rows.length + " " + (mo.rows.length === 1 ? "person" : "people") + "</div>" + pod + list;
   }
   function html() {
     if (!D || Date.now() - (D.at || 0) > 5 * 60e3) load();

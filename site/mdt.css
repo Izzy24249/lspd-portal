@@ -1218,3 +1218,5 @@ button.pbx-box:hover{border-color:var(--green)}
 .tr-recs i{font-style:normal;font-size:12px;font-weight:600;display:inline-block;margin-top:3px}
 .tr-ok{color:var(--green)}.tr-bad{color:var(--red)}
 .tr-none{color:var(--mute);font-size:13px;padding:6px 0 4px}
+
+.lb-list .lb-chk{margin-left:8px;color:#34d996;background:rgba(52,217,150,.12);font:700 12px/1 ui-monospace,monospace;padding:3px 7px;border-radius:999px;min-width:0}

@@ -137,6 +137,8 @@
   input[type=color]{width:100%;height:38px;background:#0a1120;border:1px solid var(--line);border-radius:9px;padding:3px;cursor:pointer}
   .tog{display:flex;align-items:center;gap:10px;font-size:.86rem;cursor:pointer;user-select:none}
   .tog input{width:18px;height:18px;accent-color:var(--blue)}
+  .chklist{display:flex;flex-direction:column;gap:8px;padding:4px 0}
+  .chklist .tog{font-size:.84rem}
   .chips{display:flex;flex-wrap:wrap;gap:6px}
   .chip{font-family:ui-monospace,Consolas,monospace;font-size:.74rem;background:#0a1120;border:1px solid var(--line);border-radius:6px;padding:3px 7px;color:var(--blue2);cursor:pointer}
   .chip:hover{border-color:var(--blue)}
@@ -931,6 +933,11 @@ function pageEditor(page) {
       h("div", { class: "g2" },
         field("Count submissions per", bind(lb, "countField", { type: "select", options: [["", "— Discord ID field —"]].concat(keys.filter(k => k.type === "discord_id").map(k => [k.id, (k.label || k.id).replace(/:\s*$/, "")])) })),
         field("Post leaderboard to", bind(lb, "webhookId", { type: "select", options: hookOpts }))),
+      (function () { lb.checkFields = Array.isArray(lb.checkFields) ? lb.checkFields : []; const pk = keys.filter(k => k.type === "discord_id" && k.id !== lb.countField);
+        return pk.length ? field("Also show a \u201cCheck-offs\u201d column for", h("div", { class: "chklist" }, pk.map(k => { const cb = h("input", { type: "checkbox", checked: lb.checkFields.indexOf(k.id) !== -1,
+          onchange: () => { const i = lb.checkFields.indexOf(k.id); if (cb.checked) { if (i === -1) lb.checkFields.push(k.id); } else if (i !== -1) lb.checkFields.splice(i, 1); changed(); } });
+          return h("label", { class: "tog" }, cb, (k.label || k.id).replace(/:\s*$/, "")); })),
+          "Anyone picked in these boxes \u2014 e.g. the Supervising FTO who checked off the trainee \u2014 gets a separate check-off count beside their submissions. It doesn\u2019t change the ranking.") : null; })(),
       field("Leaderboard title", bind(lb, "title", { placeholder: form.title + " - Monthly Leaderboard" })),
       field("Text above the rankings", bind(lb, "heading", { type: "textarea", rows: 3 })),
       field("Existing message ID (optional)", bind(lb, "messageId", { placeholder: "leave blank to post a new one" }), "The leaderboard edits this one Discord message instead of posting new ones."),
