@@ -21,7 +21,7 @@
  */
 
 // Bump when the website needs something new from this file. admin.html warns if this is behind.
-const BACKEND_VERSION = 203;
+const BACKEND_VERSION = 204;
 
 const PROPS_ = PropertiesService.getScriptProperties();
 const CONFIG_SHEET_ = "Portal Config";
@@ -3407,6 +3407,54 @@ function checkAdd_(title, by, qs, pass, draw, locked) {
     sh.appendRow([id, new Date(), cellSafe_(title), cellSafe_(by), JSON.stringify(qs), Math.max(1, Math.min(100, Number(pass) || 80)), false, Math.max(0, Math.min(qs.length, Number(draw) || 0)), !!locked]); return { ok: true }; });
   return id;
 }
+function signoffFields_(form) {   // {chk: supervisor boxes, cf: the person being signed off}
+  const lb = form.leaderboard || {}, chk = (Array.isArray(lb.checkFields) ? lb.checkFields : []).slice(), cf = [lb.countField];
+  try { allFields_(form).forEach(x => { if (x.fillId && chk.indexOf(x.fillId) !== -1) chk.push(x.id); if (x.fillId && x.fillId === lb.countField) cf.push(x.id); }); } catch (e) {}
+  return { chk: chk, cf: cf };
+}
+function signoffData_(acct) {   // the FTO sign-off queue: reports where you (or anyone, if command) are the check-off supervisor
+  if (!lbCanView_(acct)) return { ok: false, error: "FTO sign-offs are for FTOs (Corporal and up)." };
+  const isCmd = /^(owner|admin|command)$/i.test(str_((acctProfile_(acct) || {}).level));
+  const forms = (getConfig_().forms || []).filter(f => f.signoff && f.signoff.enabled && f.leaderboard && f.leaderboard.enabled);
+  const byForm = {}; forms.forEach(f => byForm[f.id] = Object.assign({ title: f.title }, signoffFields_(f)));
+  const pending = [], done = [];
+  try { actRows_().forEach(r => { const F = byForm[r.form]; if (!F) return;
+    const sup = (r.people || []).find(p => F.chk.indexOf(p.f) !== -1 && p.i); if (!sup) return;
+    const mine = sup.i === acct.id; if (!mine && !isCmd) return;
+    const cpl = (r.people || []).find(p => F.cf.indexOf(p.f) !== -1 && p.i) || {};
+    const it = { row: r.row, formTitle: F.title, at: r.at, no: r.no || "", title: r.title || F.title,
+      cplName: cleanName_(cpl.n || "") || (cpl.i ? "Officer" : "—"), supName: cleanName_(sup.n || ""), mine: mine, posted: !!(r.webhookId && (r.threadId || r.messageId)),
+      verdict: r.grade || "", words: r.comments || "", by: r.gradedBy || "", byAt: r.gradedAt || 0 };
+    (it.verdict ? done : pending).push(it); }); } catch (e) {}
+  pending.sort((a, b) => b.at - a.at); done.sort((a, b) => (b.byAt || b.at) - (a.byAt || a.at));
+  return { ok: true, pending: pending, done: done.slice(0, 60), canCommand: isCmd, me: acct.id };
+}
+function signOff_(d, acct) {   // save the supervisor's words + verdict and add a second post on the original report
+  if (!lbCanView_(acct)) return { ok: false, error: "AUTH" };
+  const row = Number(d.row); if (!row) return { ok: false, error: "Which sign-off?" };
+  const r = actRows_().find(x => x.row === row); if (!r) return { ok: false, error: "That report isn't in the log anymore." };
+  const form = (getConfig_().forms || []).find(f => f.id === r.form);
+  if (!form || !form.signoff || !form.signoff.enabled) return { ok: false, error: "Sign-offs aren't turned on for this form." };
+  const FF = signoffFields_(form), sup = (r.people || []).find(p => FF.chk.indexOf(p.f) !== -1 && p.i);
+  const isCmd = /^(owner|admin|command)$/i.test(str_((acctProfile_(acct) || {}).level));
+  if (!sup || (sup.i !== acct.id && !isCmd)) return { ok: false, error: "Only the supervisor who checked them off (or command) can sign this off." };
+  const good = d.verdict === "good", verdict = good ? "Good to be an FTO" : "Not yet";
+  const words = clip_(str_(d.words), 1500), by = clip_((acctProfile_(acct) || {}).name || acct.id, 60);
+  actSheet_().getRange(row, 12, 1, 4).setValues([[verdict, cellSafe_(by), cellSafe_(words), new Date()]]);
+  ACT_MEMO_ = null;
+  let warning = "";
+  try {
+    const wh = webhookById_(r.webhookId), cpl = (r.people || []).find(p => FF.cf.indexOf(p.f) !== -1 && p.i) || {};
+    if (wh && (r.threadId || r.messageId)) {
+      const line = (good ? "🎓 **FTO sign-off:** ✅ **Good to be an FTO for " + form.title + "**" : "🎓 **FTO sign-off:** ⏸ **Not yet**") + " · by " + by + (words ? "\n> " + words.split("\n").join("\n> ") : "");
+      const tag = cpl.i ? "<@" + cpl.i + "> " : "", refs = r.threadId ? "" : (r.no ? r.no + " · " : "") + clip_(r.title || form.title, 120);
+      const pr = discordPost_(wh.url, { content: clip_(tag + line + (refs ? " — " + refs : ""), 1990), allowed_mentions: { parse: [], users: cpl.i ? [cpl.i] : [] } }, r.threadId || null);
+      if (!pr.ok) warning = "Sign-off saved, but the post to the report failed: " + pr.error;
+    } else warning = "Sign-off saved. (This report's Discord post wasn't recorded, so nothing was posted on it.)";
+  } catch (e) { warning = "Sign-off saved, but the post failed: " + errMsg_(e); }
+  try { logAdmin_(acct.id, "fto sign-off", (r.no || r.title) + " -> " + verdict); } catch (e) {}
+  return { ok: true, warning: warning };
+}
 function trainRec_(acct) {   // FTO+: every person's training reports (GOM, Academy, evaluations), searchable by name
   if (!lbCanView_(acct)) return { ok: false, error: "Training records are for FTOs (Corporal and up)." };
   const forms = {}; (getConfig_().forms || []).forEach(f => { forms[f.id] = str_(f.title); });
@@ -3445,6 +3493,8 @@ function unitAct_(d) {
   if (a === "deptRoster") return deptRoster_(acct);
   if (a === "lbView") return lbView_(acct);
   if (a === "trainRec") return trainRec_(acct);
+  if (a === "signoffs") return signoffData_(acct);
+  if (a === "signOff") return signOff_(d, acct);
   if (a === "unitKudos") {
     const to = who(d.to), msg = clip_(str_(d.msg), 300); if (!to) return { ok: false, error: "Pick an officer from the roster." }; if (to.i === m.id) return { ok: false, error: "Kudos are for someone else 🙂" }; if (msg.length < 3) return { ok: false, error: "Say what they did." };
     const ck = "kudo_" + m.id + "_" + to.i, c = CacheService.getScriptCache(); if (c.get(ck)) return { ok: false, error: "You just sent them kudos. Try again later." }; c.put(ck, "1", 3600);
@@ -5105,7 +5155,7 @@ function handleAdmin_(d) {
   if (/^cd(Board|Scan|Apply)$/.test(a)) return cdHandle_(d);
   if (/^id(Board|Scan|Fix)$/.test(a)) return idHandle_(d);
   if (a === "builderLog") return builderLog_(d);
-  if (/^unit(View|Kudos|Award|Session|Join|SessionClose|CheckSave|CheckStart|CheckTake|CheckClose|CheckScores)$/.test(a) || a === "deptRoster" || a === "lbView" || a === "trainRec") return unitAct_(d);
+  if (/^unit(View|Kudos|Award|Session|Join|SessionClose|CheckSave|CheckStart|CheckTake|CheckClose|CheckScores)$/.test(a) || a === "deptRoster" || a === "lbView" || a === "trainRec" || a === "signoffs" || a === "signOff") return unitAct_(d);
   if (a === "mdtBriefPost" || a === "mdtBriefAck") return mdtBrief_(d);
   if (a === "recordsSearch") return recordsSearch_(d);
   if (a === "quickRef") return quickRef_(d);
@@ -5677,6 +5727,7 @@ function validateConfig_(c) {
       if (!f.leaderboard.countField || !keys[f.leaderboard.countField]) throw new Error(f.title + ": pick which Discord ID field the leaderboard counts.");
       f.leaderboard.checkFields = (Array.isArray(f.leaderboard.checkFields) ? f.leaderboard.checkFields : []).filter(k => keys[k] && k !== f.leaderboard.countField).slice(0, 10);
     }
+    f.signoff = { enabled: !!(f.signoff && f.signoff.enabled) };
     f.status = ["live", "soon", "hidden"].indexOf(f.status) === -1 ? "hidden" : f.status;
     f.minLevel = ["officer", "fto", "leader", "command", "admin"].indexOf(str_(f.minLevel)) === -1 ? "" : str_(f.minLevel);
     f.accessTabs = (Array.isArray(f.accessTabs) ? f.accessTabs : []).filter(t => t && t.id !== "" && t.id != null && !isNaN(Number(t.id))).slice(0, 12).map(t => ({ id: Number(t.id), name: clip_(str_(t.name), 100) }));   // only officers on these roster tabs (divisions) can file it   // who can file it (blank = everyone, trainees included)

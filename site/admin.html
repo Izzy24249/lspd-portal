@@ -938,6 +938,9 @@ function pageEditor(page) {
           onchange: () => { const i = lb.checkFields.indexOf(k.id); if (cb.checked) { if (i === -1) lb.checkFields.push(k.id); } else if (i !== -1) lb.checkFields.splice(i, 1); changed(); } });
           return h("label", { class: "tog" }, cb, (k.label || k.id).replace(/:\s*$/, "")); })),
           "Anyone picked in these boxes \u2014 e.g. the Supervising FTO who checked off the trainee \u2014 gets a separate check-off count beside their submissions. It doesn\u2019t change the ranking.") : null; })(),
+      (function () { form.signoff = form.signoff || { enabled: false }; return (lb.checkFields && lb.checkFields.length) ? h("div", { class: "sub" },
+        toggle(form.signoff, "enabled", "Let the check-off supervisor sign the filer off as FTO"),
+        h("small", {}, "The supervisor gets an \u201cFTO sign-offs\u201d page on the MDT to write a few words and choose \u201cGood to be an FTO\u201d / \u201cNot yet\u201d. Their note posts as a second message on this report\u2019s Discord thread. Command can sign off on anyone\u2019s behalf.")) : null; })(),
       field("Leaderboard title", bind(lb, "title", { placeholder: form.title + " - Monthly Leaderboard" })),
       field("Text above the rankings", bind(lb, "heading", { type: "textarea", rows: 3 })),
       field("Existing message ID (optional)", bind(lb, "messageId", { placeholder: "leave blank to post a new one" }), "The leaderboard edits this one Discord message instead of posting new ones."),
