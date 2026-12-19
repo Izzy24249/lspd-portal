@@ -21,7 +21,7 @@
  */
 
 // Bump when the website needs something new from this file. admin.html warns if this is behind.
-const BACKEND_VERSION = 204;
+const BACKEND_VERSION = 205;
 
 const PROPS_ = PropertiesService.getScriptProperties();
 const CONFIG_SHEET_ = "Portal Config";
@@ -415,7 +415,7 @@ function warmRosters(opts) {
   step("division access", () => { const accTabs = {}; cfg.forms.forEach(f => (f.accessTabs || []).forEach(t => accTabs[t.id] = 1)); Object.keys(accTabs).forEach(id => tabIds_(Number(id), true)); });
   // division race on the MDT home: division rosters + standings
   const divs = (cfg.settings || {}).divisions || [];
-  if (divs.length) step("division tabs", () => divs.forEach(divHealTab_));
+  if (divs.length) step("division tabs", () => divs.forEach(dv => divHealTab_(dv, true)));
   if (divs.length) {
     step("division rosters", () => divs.forEach(dv => { if (dv.rosterTabId != null) getRosterTab_(dv.rosterTabId, true, [], false, false); }));
     step("race standings", () => { const ck = "div_hq_" + divs.map(x => x.id).join(",").slice(0, 200); CacheService.getScriptCache().remove(ck + "_n"); divOverview_(null, { username: "", role: "officer", key: "warm" }, true); });
@@ -2135,7 +2135,7 @@ function actSheet_() {
   } else if (sh.getLastColumn() < ACT_HEAD_.length) sh.getRange(1, 1, 1, ACT_HEAD_.length).setValues([ACT_HEAD_]).setFontWeight("bold");   // sheets made before the Report column
   return sh;
 }
-function divClearCache_() { try { CacheService.getScriptCache().removeAll(((getConfig_().settings || {}).divisions || []).map(x => "div_view9_" + x.id + "_n")); } catch (e) {} }
+function divClearCache_() { try { const dv = (getConfig_().settings || {}).divisions || []; CacheService.getScriptCache().removeAll(dv.map(x => "div_view9_" + x.id + "_n").concat(dv.map(x => "divheal_ok_" + x.id))); } catch (e) {} }
 // The script cache holds 100 KB per entry: bigger values are split over several entries ("key_n" says how many)
 function bigPut_(key, text, secs) {
   const cache = CacheService.getScriptCache(), size = 90000, n = Math.ceil(text.length / size);
@@ -2340,19 +2340,23 @@ function divCertExtra_(dv, set) {
   if (set) { PROPS_.setProperty(k, JSON.stringify(set.slice(0, 30))); return set; }
   try { return JSON.parse(PROPS_.getProperty(k) || "[]"); } catch (e) { return []; }
 }
-function divHealTab_(dv) {   // re-point a division at its roster tab by stored name when the tab id has drifted (re-imports/reorders change gids)
+function divHealTab_(dv, force) {   // re-point a division at its roster tab by stored name when the tab id has drifted (re-imports/reorders change gids)
   try {
     if (!dv || dv.rosterTabId == null) return;
     const want = str_(dv.rosterTabName || "").trim(); if (!want) return;
+    // cheap guard: once a division's tab is verified (or fixed) we skip the spreadsheet open for a while.
+    // the warm job passes force=true so a drift from a re-import is still caught on the next warm pass.
+    const okKey = "divheal_ok_" + dv.id, sc = CacheService.getScriptCache();
+    if (!force) { try { if (sc.get(okKey)) return; } catch (e) {} }
     const sheets = rosterBook_().getSheets(), oldGid = Number(dv.rosterTabId);
     const cur = sheets.find(x => x.getSheetId() === oldGid);
-    if (cur && cur.getName().trim() === want) return;                 // already pointed at the right-named tab
+    if (cur && cur.getName().trim() === want) { try { sc.put(okKey, "1", 1800); } catch (e) {} return; }   // already pointed at the right-named tab
     const byName = sheets.find(x => x.getName().trim() === want);
-    if (!byName || byName.getSheetId() === oldGid) return;            // no better tab to move to
+    if (!byName || byName.getSheetId() === oldGid) { try { sc.put(okKey, "1", 1800); } catch (e) {} return; }   // no better tab to move to
     dv.rosterTabId = byName.getSheetId();                             // fix the object this request is using
     try { withLock_(() => { const cfg = getConfig_(), d2 = ((cfg.settings || {}).divisions || []).find(x => x.id === dv.id);
       if (d2 && Number(d2.rosterTabId) !== byName.getSheetId()) { d2.rosterTabId = byName.getSheetId(); d2.rosterTabName = want; writeConfig_(cfg, "auto: roster tab re-point"); } }); } catch (e) {}   // persist once so it sticks
-    try { CacheService.getScriptCache().removeAll(["div_view9_" + dv.id + "_n", "roster_tab6_" + oldGid, "roster_tab6_" + byName.getSheetId(), "div_top2_" + dv.id]); myDivBust_(dv); } catch (e) {}
+    try { sc.removeAll(["div_view9_" + dv.id + "_n", "roster_tab6_" + oldGid, "roster_tab6_" + byName.getSheetId(), "div_top2_" + dv.id]); myDivBust_(dv); sc.put(okKey, "1", 1800); } catch (e) {}
   } catch (e) {}
 }
 function divLayout_(dv) {
