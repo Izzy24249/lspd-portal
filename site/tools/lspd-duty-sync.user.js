@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         LSPD MDT · Duty Portal sync
 // @namespace    https://lspdisthebest.net/
-// @version      1.8.1
+// @version      1.9.0
 // @description  Reads Data Link hours, shifts and reports for the LSPD MDT promotion board, and updates the Data Link roster after promotions are marked done in the MDT. Runs in your own logged-in browser; never sees your password.
 // @match        https://portal.vanitydesigns.cloud/portal/lspd*
 // @grant        GM_xmlhttpRequest
@@ -168,14 +168,33 @@
     if (!it) { await escape(d); throw new Error("the actions menu didn't show \"" + re.source + "\""); }
     press(it);
   }
+  // Assign an officer (by Discord ID) to an open spot
+  async function assignTo(d, job) {
+    const row = spotRow(d, job.to); if (!row) throw new Error(job.to + " isn't on the roster");
+    if (row.innerText.indexOf(job.discord) !== -1) return;                       // already there
+    if (!/\bAssign\b/.test(row.innerText)) throw new Error(job.to + " is already taken by someone else");
+    step("pressing Assign on " + job.to); press(btnIn(row, /^Assign$/));
+    const x = await waitFor(() => dialog(d), 6000); if (!x) throw new Error("the Assign window didn't open");
+    const inp = x.querySelector("input"); if (!inp) { await escape(d); throw new Error("no search box in the Assign window"); }
+    step("searching for " + (job.name || job.discord) + " by Discord ID"); typeIn(inp, job.discord);
+    await sleep(1200);
+    const opts = await waitFor(() => { const o = [...x.querySelectorAll("[role=option],[cmdk-item]")].filter(e => (e.innerText || "").trim()); return o.length ? o : null; }, 8000);
+    if (!opts) { await escape(d); throw new Error("no member with Discord ID " + job.discord + " in the Data Link"); }
+    if (opts.length > 1) { await escape(d); throw new Error("more than one member matched Discord ID " + job.discord); }
+    if (/already on this roster/i.test(opts[0].innerText)) { await escape(d); throw new Error("they're already on this roster at another spot"); }
+    step("picking " + (job.name || "them") + " for " + job.to); press(opts[0]); await confirmAny(d);
+    if (!(await waitFor(() => { const r = spotRow(d, job.to); return r && r.innerText.indexOf(job.discord) !== -1; }, 15000))) throw new Error("assigned, but " + job.to + " doesn't show them yet");
+  }
+  // This portal has no "Move spot" action — a move = clear the old spot, then Assign the new one (same as doing it by hand)
   async function moveTo(d, job, row) {
-    await menuPick(d, row, /Move spot/i);
-    const x = await waitFor(() => dialog(d), 6000); if (!x) throw new Error("the Move spot window didn't open");
-    const inp = x.querySelector("input"); if (inp) typeIn(inp, job.to);
-    const opt = await waitFor(() => [...x.querySelectorAll("[role=option],[cmdk-item],button,li")].find(e => (e.innerText || "").trim().toUpperCase() === job.to.toUpperCase()), 6000);
-    if (!opt) { await escape(d); throw new Error(job.to + " isn't an open spot on the main roster"); }
-    press(opt); await confirmAny(d);
-    if (!(await waitFor(() => { const r = spotRow(d, job.to); return r && r.innerText.indexOf(job.discord) !== -1; }, 15000))) throw new Error("moved, but " + job.to + " doesn't show them yet");
+    const newRow = spotRow(d, job.to);
+    if (newRow && newRow.innerText.indexOf(job.discord) !== -1) return;          // already in the target spot
+    if (!newRow) throw new Error(job.to + " isn't on the roster");
+    if (!/\bAssign\b/.test(newRow.innerText)) throw new Error(job.to + " is already taken by someone else — clear it first");
+    const fromCs = rowCs(row);
+    step("clearing their old spot " + fromCs); await menuPick(d, row, /Clear assignment/i); await confirmAny(d);
+    if (!(await waitFor(() => { const r = spotRow(d, fromCs); return !r || r.innerText.indexOf(job.discord) === -1; }, 15000))) throw new Error("couldn't clear the old spot " + fromCs);
+    await assignTo(d, job);
   }
   let JOBKEY = "", JOBID = "";
   const step = t => { STATUS = "roster: " + t; draw(); if (JOBID) send({ action: "dpJob", key: JOBKEY, id: JOBID, st: "working", msg: t }); };
@@ -186,26 +205,12 @@
     const mine = idRows(d, job.discord), at = mine.map(rowCs);
     if (at.some(c => c.toUpperCase() === job.to.toUpperCase())) notes.push("already in " + job.to);
     else if (job.kind === "move" || mine.length) {
-      // on the main roster already: Actions -> Move spot -> the new callsign
+      // already on the main roster: clear their old spot, then Assign the new one
       if (!mine.length) throw new Error("couldn't find them on the main roster (Discord ID " + job.discord + ")");
-      step("moving " + at[0] + " to " + job.to + " (Actions → Move spot)"); await moveTo(d, job, mine[0]); notes.push("moved " + at[0] + " → " + job.to);
+      step("moving " + at[0] + " → " + job.to + " (clear old spot, then Assign)"); await moveTo(d, job, mine[0]); notes.push("moved " + at[0] + " → " + job.to);
     } else {
       // PO -> PO II: the new callsign's spot -> Assign -> the officer (found by Discord ID)
-      const row = spotRow(d, job.to); if (!row) throw new Error(job.to + " isn't on the main roster");
-      if (!/\bAssign\b/.test(row.innerText)) throw new Error(job.to + " is already taken by someone else");
-      step("pressing Assign on " + job.to); press(btnIn(row, /^Assign$/));
-      const x = await waitFor(() => dialog(d), 6000); if (!x) throw new Error("the Assign window didn't open");
-      const inp = x.querySelector("input"); if (!inp) { await escape(d); throw new Error("no search box in the Assign window"); }
-      step("searching for " + job.name + " by Discord ID"); typeIn(inp, job.discord);
-      await sleep(1200);
-      const opts = await waitFor(() => { const o = [...x.querySelectorAll("[role=option],[cmdk-item]")].filter(e => (e.innerText || "").trim()); return o.length ? o : null; }, 8000);
-      if (!opts) { await escape(d); throw new Error("no member with Discord ID " + job.discord + " in the Data Link"); }
-      if (opts.length > 1) { await escape(d); throw new Error("more than one member matched Discord ID " + job.discord); }
-      if (/already on this roster/i.test(opts[0].innerText)) { await escape(d); throw new Error("they're already on the main roster at another spot"); }
-      step("picking " + job.name + " for " + job.to); press(opts[0]); await confirmAny(d);
-      step("checking " + job.to + " shows " + job.name);
-      if (!(await waitFor(() => { const r = spotRow(d, job.to); return r && r.innerText.indexOf(job.discord) !== -1; }, 15000))) throw new Error("assigned, but " + job.to + " doesn't show them yet");
-      notes.push("assigned " + job.to);
+      await assignTo(d, job); notes.push("assigned " + job.to);
     }
     if (job.kind === "assign") {
       // Cadets roster: clear their old spot (only rows that really are theirs, by Discord ID)
@@ -309,7 +314,7 @@
   async function runJobs() {
     const key = get("key", ""); if (!key || RUNNING || get("paused", false)) return;
     const lk = get("lock", null); if (lk && lk.tab !== TAB && Date.now() - lk.at < 3 * 60e3) return;
-    const r = await send({ action: "dpJobs", key: key, v: 181 }); if (!r || !r.ok || !(r.jobs || []).length) return;
+    const r = await send({ action: "dpJobs", key: key, v: 190 }); if (!r || !r.ok || !(r.jobs || []).length) return;
     RUNNING = true; set("lock", { tab: TAB, at: Date.now() }); const beat = setInterval(() => set("lock", { tab: TAB, at: Date.now() }), 30e3);
     try {
       for (const job of r.jobs) {
