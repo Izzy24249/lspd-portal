@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         LSPD MDT · Duty Portal sync
 // @namespace    https://lspdisthebest.net/
-// @version      1.9.2
+// @version      1.9.3
 // @description  Reads Data Link hours, shifts and reports for the LSPD MDT promotion board, and updates the Data Link roster after promotions are marked done in the MDT. Runs in your own logged-in browser; never sees your password.
 // @match        https://portal.vanitydesigns.cloud/portal/lspd*
 // @grant        GM_xmlhttpRequest
@@ -195,20 +195,26 @@
     press(opt); await confirmAny(d);
     if (!(await waitFor(() => { const r = spotRow(d, job.to); return r && r.innerText.indexOf(job.discord) !== -1; }, 15000))) throw new Error("moved, but " + job.to + " doesn't show them yet");
   }
-  // Main roster (PO II and above promotions): Actions → Move spot → pick the new spot. Robust menu + spot matching.
+  // Main roster (PO II and above promotions): click "Move <cs> to another spot" (a direct button on wrong-rank rows,
+  // otherwise the item in the Actions menu), then search the open-spots list and pick the target callsign.
   async function moveMain(d, job, row) {
     const here = spotRow(d, job.to);
     if (here && here.innerText.indexOf(job.discord) !== -1) return;              // already in the target spot
-    const b = btnIn(row, /^Actions for/); if (!b) throw new Error("no actions menu on " + rowCs(row));
-    step("Actions menu on " + rowCs(row)); press(b);
-    const mv = await waitFor(() => [...d.querySelectorAll("[role=menuitem],[role=menu] button,[role=menu] [role=option]")].find(i => /move spot/i.test(i.innerText || "")), 6000);
-    if (!mv) { await escape(d); throw new Error("no \"Move spot\" in the actions menu on " + rowCs(row)); }
-    step("Move spot → choosing " + job.to); press(mv);
+    const moveRe = /move\b.*\bto another spot|^move spot$/i;
+    let mv = btnIn(row, moveRe);                                                 // direct button on the row (wrong-rank quick action)
+    if (mv) { step("Move spot on " + rowCs(row)); press(mv); }
+    else {                                                                        // fall back to the Actions (3-dot) menu
+      const b = btnIn(row, /^Actions for/); if (!b) throw new Error("no actions menu on " + rowCs(row));
+      step("Actions menu on " + rowCs(row)); press(b);
+      mv = await waitFor(() => [...d.querySelectorAll("[role=menuitem],[role=menu] button,[role=menu] [role=option],[role=menu] a")].find(i => moveRe.test((i.innerText || "") + " " + (i.getAttribute("aria-label") || ""))), 6000);
+      if (!mv) { await escape(d); throw new Error("no \"Move spot\" action on " + rowCs(row)); }
+      step("Move spot → choosing " + job.to); press(mv);
+    }
     const x = await waitFor(() => dialog(d), 6000); if (!x) throw new Error("the Move spot window didn't open");
-    const inp = x.querySelector("input"); if (inp) { typeIn(inp, job.to); await sleep(900); }
+    const inp = x.querySelector("input"); if (inp) { typeIn(inp, job.to); await sleep(900); }     // "Search open spots…"
     const want = new RegExp("\\b" + String(job.to).replace(/[-]/g, "\\-") + "\\b", "i");
     const opt = await waitFor(() => [...x.querySelectorAll("[role=option],[cmdk-item],button,li")].filter(e => e.offsetParent !== null || e.getClientRects().length).find(e => want.test((e.innerText || "").trim())), 6000);
-    if (!opt) { await escape(d); throw new Error(job.to + " isn't offered as an open spot in the Move spot window"); }
+    if (!opt) { await escape(d); throw new Error(job.to + " isn't open to move into (someone higher may still be sitting in it — move them first)"); }
     step("picking the " + job.to + " spot"); press(opt); await confirmAny(d);
     if (!(await waitFor(() => { const r = spotRow(d, job.to); return r && r.innerText.indexOf(job.discord) !== -1; }, 15000))) throw new Error("moved, but " + job.to + " doesn't show them yet");
   }
