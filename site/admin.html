@@ -2165,20 +2165,72 @@ function pageFleet(page) {
     const sop = h("input", { type: "text", value: FLEET.sop || "" });
     box.append(h("div", { class: "sec", style: "display:grid;gap:10px" }, h("h3", { text: "SOP link" }), h("p", { class: "help", text: "The Standard Operating Procedures button on every officer's MDT home." }),
       h("div", { class: "g2" }, field("SOP document link", sop), h("div", { style: "display:flex;align-items:flex-end" }, h("button", { class: "btn primary sm", onclick: async () => { try { const r = await api("sopSet", { url: sop.value.trim() }); FLEET.sop = r.sop; toast("SOP link saved.", "ok"); } catch (e) { toast(e.message, "bad"); } } }, "Save")))));
-    // promotion requirements: read from the LSPD Promotion Guidelines doc, shown on every officer's MDT under Promotions
-    { const L = FLEET.ladder;
-      const sec = h("div", { class: "sec", style: "display:grid;gap:10px" }, h("h3", { text: "Promotion requirements" + (L && L.title ? " · from \"" + L.title + "\"" : "") }),
-        h("p", { class: "help", text: "Officers see every rank's requirements on their MDT under Promotions, with their own rank's requirements up top. They're read from the Promotion Guidelines Google Doc: each rank heading (like \"Sergeant (SGT) - 14 TIG\") is the officer's current rank, and the lines under it are what they need for their next promotion. Edit the doc and the MDT updates within 15 minutes (or press Re-read the sheet above)." }));
-      if (!L) sec.append(h("p", { class: "help", text: "Paste the new WebApp.gs (version 77 or newer) and deploy a new version to use this." }));
+    // promotion requirements: edit in the portal (add/remove tasks) or read from the Google Doc; shown on every officer's MDT and the promotion board
+    { const L = FLEET.ladder || null;
+      const RANK_NAMES = ["Police Officer", "Police Officer II", "Police Officer III", "Corporal", "Sergeant", "Staff Sergeant", "Sergeant Major", "Lieutenant", "Captain", "Major", "Commander", "Deputy Chief", "Assistant Chief", "Chief of Police"];
+      const sec = h("div", { class: "sec", style: "display:grid;gap:12px" },
+        h("h3", { text: "Promotion requirements" }),
+        h("p", { class: "help", text: "What officers see on their MDT under Promotions and on the promotion board. Each rank's lines are what that rank needs for the next promotion. The portal auto-checks time in grade, hours and training/report counts; anything it can't count becomes a Command sign-off." }));
+      if (!L) { sec.append(h("p", { class: "help", text: "Paste the latest WebApp.gs and deploy a new version to use this." })); box.append(sec); }
       else {
-        const doc = h("input", { type: "text", value: L.doc || "", placeholder: "https://docs.google.com/document/d/…" });
-        sec.append(h("div", { class: "g2" }, field("Promotion Guidelines doc link", doc), h("div", { style: "display:flex;align-items:flex-end;gap:8px" },
-          h("button", { class: "btn primary sm", onclick: async e => { e.target.disabled = true; try { const r = await api("promoDocSet", { url: doc.value.trim() }); FLEET.ladder = r.ladder; toast(r.ladder.error || "Saved. " + r.ladder.ranks.length + " ranks read from the doc.", r.ladder.error ? "bad" : "ok"); renderPage(true, true); } catch (x) { e.target.disabled = false; toast(x.message, "bad"); } } }, "Save link"),
-          L.doc ? h("a", { class: "btn ghost sm", href: L.doc, target: "_blank", rel: "noopener" }, "Open doc ↗") : null)));
-        if (L.error) sec.append(h("p", { class: "help", style: "color:#ffb3b5", text: L.error + " Make sure the doc is shared with the Google account that owns this script." }));
-        else sec.append(h("div", { class: "ulist" }, (L.ranks || []).map(r => h("div", { class: "urow", style: "grid-template-columns:1fr auto" }, h("div", { class: "who-t" }, h("b", { text: r.label + (r.tig ? " · " + r.tig + " TIG" : "") + (r.draft ? " · not final" : "") }), h("small", { text: (r.group ? r.group + " · " : "") + (r.reqs.length ? r.reqs.map(q => q.t).join(" · ").slice(0, 150) : "No requirements") })), h("span", { class: "rpill", text: String(r.reqs.length) })))));
+        let portalOn = L.source === "portal";
+        let model = clone(L.ranks || []);
+        const area = h("div", { style: "display:grid;gap:12px" }); sec.append(area);
+        const status = msg => { FLEET.ladder = msg.ladder; portalOn = msg.ladder.source === "portal"; model = clone(msg.ladder.ranks || []); render(); };
+        const autoHint = t => { const s = String(t || "").toLowerCase();
+          if (/time in grade|\btig\b/.test(s)) return "Auto · time in grade";
+          if (/hours?/.test(s) && /\d/.test(s)) return "Auto · hours logged";
+          if (/certified basic training instructor/.test(s) && /witness/.test(s) && /lead/.test(s)) return "Auto · witness + lead";
+          if (/after being certified/.test(s) && /host/.test(s)) return "Auto · hosted trainings";
+          if (/training/.test(s) && /(host|lead|conduct|run|teach|instruct)/.test(s)) return "Auto · trainings";
+          if (/\b(ra|r\/a|ride[- ]?along)/.test(s) && /\bpo\b/.test(s)) return "Auto · PO ride-alongs";
+          if (/\d+\s*reports?/.test(s)) return "Auto · reports";
+          return "Command sign-off"; };
+        function reqRow(rank, q, qi) {
+          const t = h("input", { type: "text", value: q.t || "", placeholder: "Requirement text", style: "width:100%", oninput: e => { q.t = e.target.value; tag.textContent = autoHint(e.target.value); } });
+          const tag = h("span", { class: "rpill", style: "white-space:nowrap", text: autoHint(q.t) });
+          return h("div", { style: "display:grid;grid-template-columns:1fr auto auto;gap:8px;align-items:center" }, t, tag,
+            h("button", { class: "btn ghost sm", title: "Remove this requirement", onclick: () => { rank.reqs.splice(qi, 1); render(); } }, "✕"));
+        }
+        function rankCard(rank, ri) {
+          const name = RANK_NAMES[rank.idx] || rank.label || ("Rank " + rank.idx);
+          const tig = h("input", { type: "number", min: "0", style: "width:84px", value: rank.tig || 0, oninput: e => { rank.tig = parseInt(e.target.value, 10) || 0; } });
+          return h("div", { class: "sec", style: "display:grid;gap:8px;background:rgba(255,255,255,.02)" },
+            h("div", { style: "display:flex;align-items:center;gap:12px;flex-wrap:wrap" },
+              h("b", { text: name + " → " + (RANK_NAMES[rank.idx + 1] || "next rank") }),
+              h("span", { class: "help", text: "TIG days:" }), tig,
+              h("button", { class: "btn ghost sm", style: "margin-left:auto", title: "Remove this rank", onclick: () => { if (confirm("Remove the whole " + name + " requirement list?")) { model.splice(ri, 1); render(); } } }, "Remove rank")),
+            h("div", { style: "display:grid;gap:8px" }, ...(rank.reqs || []).map((q, qi) => reqRow(rank, q, qi))),
+            h("button", { class: "btn ghost sm", style: "justify-self:start", onclick: () => { rank.reqs = rank.reqs || []; rank.reqs.push({ t: "", d: "", star: false }); render(); } }, "+ Add requirement"));
+        }
+        function render() {
+          area.innerHTML = "";
+          const doc = h("input", { type: "text", value: (FLEET.ladder.doc) || "", placeholder: "https://docs.google.com/document/d/…" });
+          area.append(h("div", { class: "g2" }, field("Promotion Guidelines doc link (used for import)", doc),
+            h("div", { style: "display:flex;align-items:flex-end;gap:8px;flex-wrap:wrap" },
+              h("button", { class: "btn ghost sm", onclick: async e => { e.target.disabled = true; try { const r = await api("promoDocSet", { url: doc.value.trim() }); FLEET.ladder = r.ladder; toast("Doc link saved.", "ok"); render(); } catch (x) { e.target.disabled = false; toast(x.message, "bad"); } } }, "Save link"),
+              (FLEET.ladder.doc ? h("a", { class: "btn ghost sm", href: FLEET.ladder.doc, target: "_blank", rel: "noopener" }, "Open doc ↗") : null))));
+          area.append(h("div", { style: "display:flex;gap:10px;align-items:center;flex-wrap:wrap" },
+            h("span", { class: "rpill", style: portalOn ? "color:#7ee0a8" : "", text: portalOn ? "● Editing in the portal" : "○ Reading from Google Doc" }),
+            (portalOn
+              ? h("button", { class: "btn ghost sm", onclick: async e => { if (!confirm("Switch back to reading requirements from the Google Doc? Your edited copy is kept, just not shown until you switch back.")) return; e.target.disabled = true; try { status(await api("promoReqSource", { portal: false })); toast("Now reading from the Google Doc.", "ok"); } catch (x) { e.target.disabled = false; toast(x.message, "bad"); } } }, "Use the Google Doc instead")
+              : h("button", { class: "btn primary sm", onclick: async e => { e.target.disabled = true; try { status(await api("promoReqImport")); toast("Imported from the doc. You can now add/remove requirements here.", "ok"); } catch (x) { e.target.disabled = false; toast(x.message, "bad"); } } }, "Import from doc & edit here"))));
+          if (FLEET.ladder.error) { area.append(h("p", { class: "help", style: "color:#ffb3b5", text: FLEET.ladder.error + " Make sure the doc is shared with the Google account that owns this script." })); return; }
+          if (!portalOn) {
+            area.append(h("div", { class: "ulist" }, (FLEET.ladder.ranks || []).map(r => h("div", { class: "urow", style: "grid-template-columns:1fr auto" }, h("div", { class: "who-t" }, h("b", { text: (RANK_NAMES[r.idx] || r.label) + (r.tig ? " · " + r.tig + " TIG" : "") }), h("small", { text: r.reqs.length ? r.reqs.map(q => q.t).join(" · ").slice(0, 160) : "No requirements" })), h("span", { class: "rpill", text: String(r.reqs.length) })))));
+            return;
+          }
+          model.forEach((r, ri) => area.append(rankCard(r, ri)));
+          const sel = h("select", {}, RANK_NAMES.map((n, i) => h("option", { value: String(i) }, n)));
+          area.append(h("div", { style: "display:flex;gap:10px;align-items:center;flex-wrap:wrap;margin-top:2px" },
+            h("span", { class: "help", text: "Add a rank:" }), sel,
+            h("button", { class: "btn ghost sm", onclick: () => { const idx = parseInt(sel.value, 10); if (model.some(r => r.idx === idx)) { toast("That rank is already listed.", "bad"); return; } model.push({ idx: idx, label: RANK_NAMES[idx], group: "", tig: 0, draft: false, note: "", reqs: [] }); model.sort((a, b) => a.idx - b.idx); render(); } }, "Add rank")));
+          area.append(h("div", { style: "display:flex;gap:10px;margin-top:4px" },
+            h("button", { class: "btn primary", onclick: async e => { e.target.disabled = true; try { const payload = { ranks: model.map(r => ({ idx: r.idx, label: r.label || RANK_NAMES[r.idx], group: r.group || "", tig: r.tig || 0, draft: !!r.draft, note: r.note || "", reqs: (r.reqs || []).filter(q => (q.t || "").trim()).map(q => ({ t: q.t, d: q.d || "", star: !!q.star })) })), notes: FLEET.ladder.notes || [] }; status(await api("promoReqSave", payload)); toast("Saved & published. The officer boards update in about a minute.", "ok"); } catch (x) { e.target.disabled = false; toast(x.message, "bad"); } } }, "Save & publish")));
+        }
+        render(); box.append(sec);
       }
-      box.append(sec); }
+    }
     const row = (key, title, sub, sheetPhoto, missing) => {
       const inp = h("input", { type: "text", value: photos[key] || "", placeholder: sheetPhoto ? "Using the =IMAGE() photo from the sheet" : "https://i.imgur.com/….png" });
       const prev = h("div", { style: "width:72px;height:48px;background:#05080d center/cover no-repeat;border:1px solid var(--line,rgba(255,255,255,.15));flex:none" + ((photos[key] || sheetPhoto) ? ";background-image:url('" + (photos[key] || sheetPhoto).replace(/'/g, "%27") + "')" : "") });
@@ -2312,7 +2364,8 @@ function adoptSetting(k, v) {   // fill in the built-in setup without marking th
   CFG.settings[k] = v; const b = JSON.parse(BASE); b.settings[k] = clone(v); BASE = JSON.stringify(b);
 }
 function pagePromo(page) {
-  const progs = PROMO_PROGS || [{ id: "cpl", title: "CPL → SGT" }];
+  const progs = (PROMO_PROGS || [{ id: "cpl", title: "CPL → SGT" }]).filter(x => x.on !== false);   // retired programs (e.g. CPL after moving to the editable requirements) are hidden
+  if (!progs.some(x => x.id === PROMO_PID)) PROMO_PID = (progs[0] || {}).id || PROMO_PID;
   const cur = progs.find(x => x.id === PROMO_PID) || progs[0];
   page.append(head("Training Progression", "People are read from the roster automatically. Reports check off their requirements; you can add, remove or excuse anything here. Completions save straight away; Setup needs Save & publish.",
     h("a", { class: "btn ghost sm", href: "forms.html#" + (PROMO_PID === "cpl" ? "promo" : "promo:" + PROMO_PID), target: "_blank" }, "Open public page ↗"),

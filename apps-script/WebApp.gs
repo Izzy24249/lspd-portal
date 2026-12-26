@@ -21,7 +21,7 @@
  */
 
 // Bump when the website needs something new from this file. admin.html warns if this is behind.
-const BACKEND_VERSION = 205;
+const BACKEND_VERSION = 206;
 
 const PROPS_ = PropertiesService.getScriptProperties();
 const CONFIG_SHEET_ = "Portal Config";
@@ -52,7 +52,7 @@ function doGet(e) {
 }
 
 // Only actions that change saved data wait in line; reading, logging in and Discord posting run side by side.
-const WRITE_ACTIONS_ = { saveConfig: 1, webhookSave: 1, webhookDelete: 1, adminAdd: 1, adminReset: 1, adminRole: 1, adminRemove: 1, changePassword: 1, leaderboardRefresh: 1, leaderboardArchive: 1, hoursRefresh: 1, promoCredit: 1, promoRemove: 1, promoExcuse: 1, promoSince: 1, cidSetPassword: 1 };
+const WRITE_ACTIONS_ = { saveConfig: 1, webhookSave: 1, webhookDelete: 1, adminAdd: 1, adminReset: 1, adminRole: 1, adminRemove: 1, changePassword: 1, leaderboardRefresh: 1, leaderboardArchive: 1, hoursRefresh: 1, promoCredit: 1, promoRemove: 1, promoExcuse: 1, promoSince: 1, promoReqImport: 1, promoReqSave: 1, promoReqSource: 1, cidSetPassword: 1 };
 
 // request timing: slow requests (over 8 s) are written to the "Slow Requests" tab with where the time went
 var T0_ = 0, MARKS_ = [];
@@ -3995,12 +3995,28 @@ function promoParseLines_(lines) {
   const byIdx = {}; out.ranks = out.ranks.filter(r => { if (byIdx[r.idx]) { byIdx[r.idx].reqs = byIdx[r.idx].reqs.concat(r.reqs); return false; } byIdx[r.idx] = r; return true; }).sort((x, y) => x.idx - y.idx);
   return out;
 }
+// Build the requirements ladder from the in-portal config (same shape promoParseLines_ returns)
+function promoReqFromCfg_(pr) {
+  const ranks = (pr.ranks || []).map(r => ({
+    idx: Number(r.idx), name: RANKS_[Number(r.idx)] || str_(r.label), label: clip_(str_(r.label || RANKS_[Number(r.idx)] || ""), 80),
+    group: clip_(str_(r.group || ""), 60), tig: Number(r.tig) || 0, draft: !!r.draft, note: clip_(str_(r.note || ""), 400),
+    reqs: (r.reqs || []).filter(q => str_(q.t)).map(q => ({ t: clip_(str_(q.t), 400), d: clip_(str_(q.d || ""), 900), star: !!q.star }))
+  })).filter(r => !isNaN(r.idx) && r.idx >= 0).sort((a, b) => a.idx - b.idx);
+  return { ranks: ranks, notes: (pr.notes || []).map(n => clip_(str_(n), 400)).filter(Boolean) };
+}
 function promoReqParse_(fresh) {
   const cache = CacheService.getScriptCache(), ck = "promoreq_v2";
   if (!fresh) { const hit = cache.get(ck); if (hit) { try { return JSON.parse(hit); } catch (e) {} } }
+  const pr = (getConfig_().settings || {}).promoReq || null;
+  if (pr && pr.on && (pr.ranks || []).length) {   // requirements edited in the portal (admin), not the doc
+    const out = promoReqFromCfg_(pr);
+    out.doc = promoDocUrl_(); out.title = "Promotion requirements (edited in the portal)"; out.source = "portal";
+    const js = JSON.stringify(out); if (js.length < 95000) cache.put(ck, js, 900);
+    return out;
+  }
   const url = promoDocUrl_(), id = promoDocId_(url);
   let out;
-  try { out = promoParseLines_(promoLines_(id)); out.doc = url; out.title = ""; try { out.title = DocumentApp.openById(id).getName(); } catch (e) {} }
+  try { out = promoParseLines_(promoLines_(id)); out.doc = url; out.title = ""; try { out.title = DocumentApp.openById(id).getName(); } catch (e) {} out.source = "doc"; }
   catch (e) { return { doc: url, ranks: [], notes: [], error: "Couldn't read the promotion guidelines doc: " + errMsg_(e) }; }
   const js = JSON.stringify(out); if (js.length < 95000) cache.put(ck, js, 900);
   return out;
@@ -5268,6 +5284,46 @@ function handleAdmin_(d) {
       withLock_(() => { const cfg = getConfig_(); cfg.settings = cfg.settings || {}; cfg.settings.promoDocUrl = u; cfg.version = (Number(cfg.version) || 0) + 1; writeConfig_(cfg, me.username); return { ok: true }; });
       logAdmin_(me.username, "promotion guidelines doc", u || "(default)");
       try { CacheService.getScriptCache().remove("promoreq_v2"); } catch (e) {}
+      return { ok: true, ladder: promoReqParse_(true) };
+    }
+    case "promoReqImport": {       // pull the current Promotion Guidelines doc into the portal so it can be edited here
+      if (["owner", "admin"].indexOf(me.role) === -1) throw new Error("Only an owner or admin can change this.");
+      const url = promoDocUrl_(), id = promoDocId_(url); if (!id) throw new Error("No Promotion Guidelines doc link is set to import from.");
+      let parsed; try { parsed = promoParseLines_(promoLines_(id)); } catch (e) { throw new Error("Couldn't read the doc: " + errMsg_(e)); }
+      withLock_(() => {
+        const cfg = getConfig_(); cfg.settings = cfg.settings || {};
+        cfg.settings.promoReq = { on: true, ranks: (parsed.ranks || []).map(r => ({ idx: r.idx, label: r.label, group: r.group, tig: r.tig, draft: r.draft, note: r.note, reqs: (r.reqs || []).map(q => ({ t: q.t, d: q.d, star: q.star })) })), notes: parsed.notes || [] };
+        cfg.settings.promo = cfg.settings.promo || {}; cfg.settings.promo.on = false;   // retire the duplicate CPL→SGT program (programs system)
+        cfg.version = (Number(cfg.version) || 0) + 1; writeConfig_(cfg, me.username); return { ok: true };
+      });
+      try { CacheService.getScriptCache().remove("promoreq_v2"); } catch (e) {} promoClearCache_(); snapshotSoon_();
+      logAdmin_(me.username, "promotion requirements", "imported from doc into the portal");
+      return { ok: true, ladder: promoReqParse_(true) };
+    }
+    case "promoReqSave": {          // save the edited requirements (keeps the officer board, auto-credit and sign-offs working)
+      if (["owner", "admin"].indexOf(me.role) === -1) throw new Error("Only an owner or admin can change this.");
+      withLock_(() => {
+        const cfg = getConfig_(); cfg.settings = cfg.settings || {};
+        const pr = cfg.settings.promoReq || { ranks: [], notes: [] }; pr.on = true;
+        pr.ranks = (Array.isArray(d.ranks) ? d.ranks : []).map(r => ({ idx: Number(r.idx), label: clip_(str_(r.label), 80), group: clip_(str_(r.group || ""), 60), tig: Number(r.tig) || 0, draft: !!r.draft, note: clip_(str_(r.note || ""), 400),
+          reqs: (Array.isArray(r.reqs) ? r.reqs : []).filter(q => str_(q.t)).map(q => ({ t: clip_(str_(q.t), 400), d: clip_(str_(q.d || ""), 900), star: !!q.star })) })).filter(r => !isNaN(r.idx) && r.idx >= 0);
+        pr.notes = (Array.isArray(d.notes) ? d.notes : []).map(n => clip_(str_(n), 400)).filter(Boolean);
+        cfg.settings.promoReq = pr; cfg.settings.promo = cfg.settings.promo || {}; cfg.settings.promo.on = false;
+        cfg.version = (Number(cfg.version) || 0) + 1; writeConfig_(cfg, me.username); return { ok: true };
+      });
+      try { CacheService.getScriptCache().remove("promoreq_v2"); } catch (e) {} promoClearCache_(); snapshotSoon_();
+      logAdmin_(me.username, "promotion requirements", "edited in the portal");
+      return { ok: true, ladder: promoReqParse_(true) };
+    }
+    case "promoReqSource": {        // switch between the portal-edited requirements and the Google Doc
+      if (["owner", "admin"].indexOf(me.role) === -1) throw new Error("Only an owner or admin can change this.");
+      withLock_(() => {
+        const cfg = getConfig_(); cfg.settings = cfg.settings || {};
+        const pr = cfg.settings.promoReq || { ranks: [], notes: [] }; pr.on = !!d.portal; cfg.settings.promoReq = pr;
+        cfg.settings.promo = cfg.settings.promo || {}; cfg.settings.promo.on = d.portal ? false : cfg.settings.promo.on;
+        cfg.version = (Number(cfg.version) || 0) + 1; writeConfig_(cfg, me.username); return { ok: true };
+      });
+      try { CacheService.getScriptCache().remove("promoreq_v2"); } catch (e) {} promoClearCache_(); snapshotSoon_();
       return { ok: true, ladder: promoReqParse_(true) };
     }
     case "fleetPhoto": case "sopSet": {
