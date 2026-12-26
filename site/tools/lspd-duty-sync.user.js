@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         LSPD MDT · Duty Portal sync
 // @namespace    https://lspdisthebest.net/
-// @version      1.9.0
+// @version      1.9.2
 // @description  Reads Data Link hours, shifts and reports for the LSPD MDT promotion board, and updates the Data Link roster after promotions are marked done in the MDT. Runs in your own logged-in browser; never sees your password.
 // @match        https://portal.vanitydesigns.cloud/portal/lspd*
 // @grant        GM_xmlhttpRequest
@@ -185,16 +185,32 @@
     step("picking " + (job.name || "them") + " for " + job.to); press(opts[0]); await confirmAny(d);
     if (!(await waitFor(() => { const r = spotRow(d, job.to); return r && r.innerText.indexOf(job.discord) !== -1; }, 15000))) throw new Error("assigned, but " + job.to + " doesn't show them yet");
   }
-  // This portal has no "Move spot" action — a move = clear the old spot, then Assign the new one (same as doing it by hand)
+  // Cadet/onboarding move — unchanged original behaviour (do not touch)
   async function moveTo(d, job, row) {
-    const newRow = spotRow(d, job.to);
-    if (newRow && newRow.innerText.indexOf(job.discord) !== -1) return;          // already in the target spot
-    if (!newRow) throw new Error(job.to + " isn't on the roster");
-    if (!/\bAssign\b/.test(newRow.innerText)) throw new Error(job.to + " is already taken by someone else — clear it first");
-    const fromCs = rowCs(row);
-    step("clearing their old spot " + fromCs); await menuPick(d, row, /Clear assignment/i); await confirmAny(d);
-    if (!(await waitFor(() => { const r = spotRow(d, fromCs); return !r || r.innerText.indexOf(job.discord) === -1; }, 15000))) throw new Error("couldn't clear the old spot " + fromCs);
-    await assignTo(d, job);
+    await menuPick(d, row, /Move spot/i);
+    const x = await waitFor(() => dialog(d), 6000); if (!x) throw new Error("the Move spot window didn't open");
+    const inp = x.querySelector("input"); if (inp) typeIn(inp, job.to);
+    const opt = await waitFor(() => [...x.querySelectorAll("[role=option],[cmdk-item],button,li")].find(e => (e.innerText || "").trim().toUpperCase() === job.to.toUpperCase()), 6000);
+    if (!opt) { await escape(d); throw new Error(job.to + " isn't an open spot on the main roster"); }
+    press(opt); await confirmAny(d);
+    if (!(await waitFor(() => { const r = spotRow(d, job.to); return r && r.innerText.indexOf(job.discord) !== -1; }, 15000))) throw new Error("moved, but " + job.to + " doesn't show them yet");
+  }
+  // Main roster (PO II and above promotions): Actions → Move spot → pick the new spot. Robust menu + spot matching.
+  async function moveMain(d, job, row) {
+    const here = spotRow(d, job.to);
+    if (here && here.innerText.indexOf(job.discord) !== -1) return;              // already in the target spot
+    const b = btnIn(row, /^Actions for/); if (!b) throw new Error("no actions menu on " + rowCs(row));
+    step("Actions menu on " + rowCs(row)); press(b);
+    const mv = await waitFor(() => [...d.querySelectorAll("[role=menuitem],[role=menu] button,[role=menu] [role=option]")].find(i => /move spot/i.test(i.innerText || "")), 6000);
+    if (!mv) { await escape(d); throw new Error("no \"Move spot\" in the actions menu on " + rowCs(row)); }
+    step("Move spot → choosing " + job.to); press(mv);
+    const x = await waitFor(() => dialog(d), 6000); if (!x) throw new Error("the Move spot window didn't open");
+    const inp = x.querySelector("input"); if (inp) { typeIn(inp, job.to); await sleep(900); }
+    const want = new RegExp("\\b" + String(job.to).replace(/[-]/g, "\\-") + "\\b", "i");
+    const opt = await waitFor(() => [...x.querySelectorAll("[role=option],[cmdk-item],button,li")].filter(e => e.offsetParent !== null || e.getClientRects().length).find(e => want.test((e.innerText || "").trim())), 6000);
+    if (!opt) { await escape(d); throw new Error(job.to + " isn't offered as an open spot in the Move spot window"); }
+    step("picking the " + job.to + " spot"); press(opt); await confirmAny(d);
+    if (!(await waitFor(() => { const r = spotRow(d, job.to); return r && r.innerText.indexOf(job.discord) !== -1; }, 15000))) throw new Error("moved, but " + job.to + " doesn't show them yet");
   }
   let JOBKEY = "", JOBID = "";
   const step = t => { STATUS = "roster: " + t; draw(); if (JOBID) send({ action: "dpJob", key: JOBKEY, id: JOBID, st: "working", msg: t }); };
@@ -207,7 +223,7 @@
     else if (job.kind === "move" || mine.length) {
       // already on the main roster: clear their old spot, then Assign the new one
       if (!mine.length) throw new Error("couldn't find them on the main roster (Discord ID " + job.discord + ")");
-      step("moving " + at[0] + " → " + job.to + " (clear old spot, then Assign)"); await moveTo(d, job, mine[0]); notes.push("moved " + at[0] + " → " + job.to);
+      step("moving " + at[0] + " → " + job.to + " (Actions → Move spot)"); await moveMain(d, job, mine[0]); notes.push("moved " + at[0] + " → " + job.to);
     } else {
       // PO -> PO II: the new callsign's spot -> Assign -> the officer (found by Discord ID)
       await assignTo(d, job); notes.push("assigned " + job.to);
