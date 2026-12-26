@@ -21,7 +21,7 @@
  */
 
 // Bump when the website needs something new from this file. admin.html warns if this is behind.
-const BACKEND_VERSION = 206;
+const BACKEND_VERSION = 207;
 
 const PROPS_ = PropertiesService.getScriptProperties();
 const CONFIG_SHEET_ = "Portal Config";
@@ -120,13 +120,21 @@ function cellSafe_(v) { // stop "=..." text from turning into a formula in the s
 const SOP_CHECK_TEXT_ = { type: "text", style: "warning", text: "Check the trainee has the SOP Certified role in Discord before you begin.\n  - if they don't have it, do not start training. Have them read the LSPD SOP and get SOP Certified & verified in the Department Discord first." };
 const SOP_CHECK_BLOCK_ = { type: "fields", fields: [{ id: "sopCheck", label: "SOP Certified Role - Trainee Check:", type: "select", required: true, options: ["✅ Verified - Has SOP Certified role", "❌ Not SOP Certified - Sent to read the SOP (training not started)"] }] };
 function cfgPatch_(cfg) {
-  if (PROPS_.getProperty("PATCH_SOPCHECK")) return false;
-  const f = (cfg.forms || []).find(x => x.id === "academy"); if (!f) return false;
-  const has = (f.blocks || []).some(b => (b.fields || []).some(x => x.id === "sopCheck"));
-  if (!has) { const i = (f.blocks || []).findIndex(b => (b.fields || []).some(x => x.id === "cadCheck"));
-    f.blocks.splice(i === -1 ? Math.min(3, f.blocks.length) : i + 1, 0, JSON.parse(JSON.stringify(SOP_CHECK_TEXT_)), JSON.parse(JSON.stringify(SOP_CHECK_BLOCK_))); }
-  PROPS_.setProperty("PATCH_SOPCHECK", "1");
-  return !has;
+  let changed = false;
+  if (!PROPS_.getProperty("PATCH_SOPCHECK")) {
+    const f = (cfg.forms || []).find(x => x.id === "academy");
+    if (f) {
+      const has = (f.blocks || []).some(b => (b.fields || []).some(x => x.id === "sopCheck"));
+      if (!has) { const i = (f.blocks || []).findIndex(b => (b.fields || []).some(x => x.id === "cadCheck"));
+        f.blocks.splice(i === -1 ? Math.min(3, f.blocks.length) : i + 1, 0, JSON.parse(JSON.stringify(SOP_CHECK_TEXT_)), JSON.parse(JSON.stringify(SOP_CHECK_BLOCK_))); changed = true; }
+      PROPS_.setProperty("PATCH_SOPCHECK", "1");
+    }
+  }
+  if (!PROPS_.getProperty("PATCH_TEN71")) {   // add the 10-71 Response Log form once (auto-credits the CPL 10-71 requirement)
+    if (Array.isArray(cfg.forms) && !cfg.forms.some(x => x.id === TEN71_FORM_)) { cfg.forms.push(JSON.parse(JSON.stringify(TEN71_FORM_DEFAULT_))); changed = true; }
+    PROPS_.setProperty("PATCH_TEN71", "1");
+  }
+  return changed;
 }
 function getConfig_() {
   const cache = CacheService.getScriptCache();
@@ -3995,6 +4003,36 @@ function promoParseLines_(lines) {
   const byIdx = {}; out.ranks = out.ranks.filter(r => { if (byIdx[r.idx]) { byIdx[r.idx].reqs = byIdx[r.idx].reqs.concat(r.reqs); return false; } byIdx[r.idx] = r; return true; }).sort((x, y) => x.idx - y.idx);
   return out;
 }
+// "Promotions can not be guaranteed… no open positions ahead" is a note, not a tickable requirement — pull it out of every rank's list
+const OPENPOS_RE_ = /promotions?\s*can\s*\s?not\s+be\s+guaranteed|no\s+open\s+positions?\s+ahead/i;
+function promoReqNote_(out) {
+  let noted = false;
+  (out.ranks || []).forEach(r => { r.reqs = (r.reqs || []).filter(q => { if (OPENPOS_RE_.test(q.t)) { noted = true; return false; } return true; }); });
+  if (noted) { out.notes = out.notes || []; if (!out.notes.some(n => OPENPOS_RE_.test(n))) out.notes.push("Promotions aren't guaranteed if there are no open positions ahead of your rank."); }
+  return out;
+}
+// 10-71 Response Log: a simple form that credits the Corporal 10-71 requirement when filed
+const TEN71_FORM_ = "ten71";
+const TEN71_FORM_DEFAULT_ = {
+  id: "ten71", theme: "sheet", status: "live", copyText: true, webhookId: "", tags: { base: [], rules: [] },
+  leaderboard: { enabled: false, countField: "", webhookId: "", messageId: "", title: "", heading: "" },
+  icon: "🚨", section: "Training", title: "10-71 Response Log", color: "#dc2626",
+  description: "Log a Corporal responding to or observing a supervisor (10-71) request. Credits the CPL promotion requirement automatically.",
+  submitLabel: "Submit 10-71 Log", embedTitle: "🚨 LSPD 10-71 Response — {t71Cpl}", threadTitle: "10-71 | {t71Cpl} | {t71Date}",
+  archiveSheet: "10-71 Log", hours: { on: false, dateField: "", startField: "", endField: "", people: [] },
+  minLevel: "officer", accessTabs: [], forumTagOptions: [], cidApp: false,
+  blocks: [
+    { type: "banner", title: "LSPD 10-71 RESPONSE LOG", subtitle: "Record a Corporal responding to or observing a supervisor (10-71) request." },
+    { type: "fields", fields: [
+      { id: "t71Cpl", label: "Corporal (L-5XX | J. Doe):", type: "officer", required: true, rosterTabName: "FTO - Roster", fillId: "t71CplId", callCol: "A" },
+      { id: "t71CplId", label: "Corporal Discord ID:", type: "discord_id", required: true } ] },
+    { type: "fields", fields: [
+      { id: "t71Sup", label: "Supervisor on scene (SGT+):", type: "text", required: true },
+      { id: "t71Date", label: "Date", type: "date", defaultToday: true, required: true } ] },
+    { type: "strip", fields: [
+      { id: "t71Role", label: "Corporal's involvement", type: "select", options: ["Responded", "Observed / Witnessed"], required: true } ] },
+    { type: "longtext", id: "t71Notes", label: "What happened (brief):", required: false } ]
+};
 // Build the requirements ladder from the in-portal config (same shape promoParseLines_ returns)
 function promoReqFromCfg_(pr) {
   const ranks = (pr.ranks || []).map(r => ({
@@ -4009,14 +4047,14 @@ function promoReqParse_(fresh) {
   if (!fresh) { const hit = cache.get(ck); if (hit) { try { return JSON.parse(hit); } catch (e) {} } }
   const pr = (getConfig_().settings || {}).promoReq || null;
   if (pr && pr.on && (pr.ranks || []).length) {   // requirements edited in the portal (admin), not the doc
-    const out = promoReqFromCfg_(pr);
+    const out = promoReqNote_(promoReqFromCfg_(pr));
     out.doc = promoDocUrl_(); out.title = "Promotion requirements (edited in the portal)"; out.source = "portal";
     const js = JSON.stringify(out); if (js.length < 95000) cache.put(ck, js, 900);
     return out;
   }
   const url = promoDocUrl_(), id = promoDocId_(url);
   let out;
-  try { out = promoParseLines_(promoLines_(id)); out.doc = url; out.title = ""; try { out.title = DocumentApp.openById(id).getName(); } catch (e) {} out.source = "doc"; }
+  try { out = promoReqNote_(promoParseLines_(promoLines_(id))); out.doc = url; out.title = ""; try { out.title = DocumentApp.openById(id).getName(); } catch (e) {} out.source = "doc"; }
   catch (e) { return { doc: url, ranks: [], notes: [], error: "Couldn't read the promotion guidelines doc: " + errMsg_(e) }; }
   const js = JSON.stringify(out); if (js.length < 95000) cache.put(ck, js, 900);
   return out;
@@ -4055,13 +4093,17 @@ function reqAuto_(t, sopOn, idx) {
     const h = /after being certified/i.test(t) && /host\s*(?:a\s+minimum\s+of\s+)?\(?(\d+)\)?/i.exec(t);
     if (h) return { type: "cplhost", need: Number(h[1]) || 3 };
     if (/certified\s+basic\s+training\s+instructor/i.test(t) && /witness/i.test(t) && /lead/i.test(t)) return { type: "cplcert", need: 2 };
+    if ((/10-?71/i.test(t) || /\b71\s*request/i.test(t)) && /respond|witness|handle|observe/i.test(t)) {   // credited by the 10-71 Response Log form
+      const words = { one: 1, two: 2, three: 3, four: 4, five: 5 }, m = /(?:at least|minimum of)\s*(\d+)|\((\d+)\)/i.exec(t), w = /\b(one|two|three|four|five)\b/i.exec(t);
+      return { type: "t71", need: (m ? Number(m[1] || m[2]) : 0) || (w ? words[w[1].toLowerCase()] : 0) || 3 };
+    }
   }
   if (idx >= 4) {
     const n = (/(?:minimum of|at least|min\.?)\s*(\d+)/i.exec(t) || /\((\d+)\)/.exec(t) || [])[1];
     if (/training/i.test(t) && /\b(host|lead|conduct|run|teach|instruct)/i.test(t)) {
       // split wording, e.g. "(1 as Lead Instructor & 1 as Certified FTO for CPL)": each role counted on its own
       const L = /(\d+)\s*(?:as\s+)?(?:the\s+|a\s+)?lead/i.exec(t), F = /(\d+)\s*(?:as\s+)?(?:the\s+|a\s+)?(?:certified\s+)?(?:fto|supervis)/i.exec(t);
-      if (L && F) return { type: "gom", need: Number(L[1]) + Number(F[1]), lead: Number(L[1]), fto: Number(F[1]) };
+      if (L && F) return { type: "gom", need: Math.max(Number(n) || 0, Number(L[1]) + Number(F[1])), lead: Number(L[1]), fto: Number(F[1]) };
       return { type: "gom", need: Number(n) || 1 };
     }
     if (/\b(RA|R\/A|ride[- ]?alongs?)\b/i.test(t) && /\bPO\b/i.test(t) && !/command/i.test(t)) return { type: "ra", need: Number(n) || 1 };
@@ -4121,6 +4163,9 @@ function promoPeopleRead_() {
       const m = tag[k] || {}; Object.keys(m).forEach(f => Object.keys(m[f]).forEach(row => { if (m[f][row] >= from) (got[f] = got[f] || {})[row] = 1; })); });
     const n = k => Object.keys(got[k] || {}).length, host = Object.assign({}, got.gom_lead || {}, got.gom_fto || {});
     o.tagged = { gom: Object.keys(host).length, gomAny: n(TAG_FORMS_.gom), gomLead: n("gom_lead"), gomFto: n("gom_fto"), gomWitness: n("gom_witness"), ra: n(TAG_FORMS_.ra) }; });
+  // 10-71 Response Log: the Corporal is the only person box on the form, so every tagged person is the responder. Counted since they reached CPL.
+  const t71by = {}; rows.forEach(r => { if (r.form !== TEN71_FORM_) return; (r.people || []).forEach(x => { if (x.i) (t71by[x.i] = t71by[x.i] || []).push(r.at); }); });
+  out.forEach(o => { const from = o.since || now - 28 * 864e5; o.t71 = (t71by[o.id] || []).filter(t => t >= from).length; });
   // Police Officers: Basic Police Training (GOM Training / BPA log, in a Trainee box, completed) and the Basic Police R/A
   // (Academy Evaluation, in the Trainee box, passed). A training marked No / FAILED / Half Way doesn't count.
   const poForms = [TAG_FORMS_.gom, TAG_FORMS_.ra, "bpalog"], trSlot = {};
@@ -4231,8 +4276,9 @@ function promoEval_(o, rankReqs, checks) {
     if (a && a.type === "cplcert") { const C = o.cpl || {}; parts = [{ t: "Witness a Basic Training (in the Witness box)", done: (C.witness || 0) >= 1 }, { t: "Lead a Basic Training with a SGT+ in the Supervising box", done: (C.lead || 0) >= 1 }];
       have = parts.filter(x => x.done).length; auto = have >= 2; }
     if (a && a.type === "cplhost") { const C = o.cpl || {}; locked = !C.certAt; have = C.host || 0; auto = !locked && have >= a.need; }
+    if (a && a.type === "t71") { have = o.t71 || 0; auto = have >= a.need; }
     if (a && a.type === "gom" && (a.lead || a.fto)) { const T = o.tagged || {}, l = T.gomLead || 0, f = T.gomFto || 0;
-      split = { lead: [l, a.lead || 0], fto: [f, a.fto || 0] }; have = Math.min(l, a.lead || 0) + Math.min(f, a.fto || 0); auto = l >= (a.lead || 0) && f >= (a.fto || 0); }
+      split = { lead: [l, a.lead || 0], fto: [f, a.fto || 0] }; have = Math.min(l + f, a.need); auto = l >= (a.lead || 0) && f >= (a.fto || 0) && (l + f) >= a.need; }
     else if (a && (a.type === "gom" || a.type === "ra")) { have = (o.tagged || {})[a.type] || 0; auto = have >= a.need; }
     if (a && a.type === "pobt") { have = (o.po || {}).bt || 0; auto = have >= a.need; }
     if (a && a.type === "pora") { have = (o.po || {}).ra || 0; auto = have >= a.need; }
