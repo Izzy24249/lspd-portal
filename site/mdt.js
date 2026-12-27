@@ -113,7 +113,8 @@
   // ---------- router ----------
   const VIEWS = ["home", "fleet", "uniforms", "records", "reference", "unit", "training", "reports", "sop", "promotions", "tracker", "board", "onbremove", "cadets", "mycerts", "idcheck", "roster", "ftolb", "trainrec", "signoff", "builder"];
   const TITLES = { home: ["TERMINAL", "Dashboard"], fleet: ["DEPARTMENT", "Fleet"], uniforms: ["DEPARTMENT", "Uniforms"], records: ["TERMINAL", "Records & BOLOs"], reference: ["TERMINAL", "Penal code"], unit: ["DEPARTMENT", "Kudos & awards"], training: ["DEPARTMENT", "Training"], reports: ["REPORTS", "File a report"], sop: ["DEPARTMENT", "Standard Operating Procedures"], promotions: ["DEPARTMENT", "Promotions"], tracker: ["DEPARTMENT", "Promotion tracker"], board: ["COMMAND", "Promotion board"], onbremove: ["COMMAND", "Onboarding removals"], cadets: ["OWNER", "Cadet roster check"], mycerts: ["TERMINAL", "My certifications"], idcheck: ["OWNER", "Discord ID check"], roster: ["DEPARTMENT", "Department roster"], ftolb: ["DEPARTMENT", "FTO leaderboards"], trainrec: ["DEPARTMENT", "Training records"], signoff: ["DEPARTMENT", "FTO sign-offs"], builder: ["REPORTS", "Report builder"] };
-  const okView = v => VIEWS.indexOf(v) >= 0 || /^form:[\w-]+$/.test(v) || /^frame:[\w.-]+\.html$/.test(v) || /^mydiv:[\w-]+:(stats|record|certs|roster|vehicles|uniforms)$/.test(v);
+  const CIDV = /^mydiv:[\w-]+:cases$/;   // My Division → CID → Investigations
+  const okView = v => VIEWS.indexOf(v) >= 0 || /^form:[\w-]+$/.test(v) || /^frame:[\w.-]+\.html$/.test(v) || /^mydiv:[\w-]+:(stats|record|certs|roster|vehicles|uniforms)$/.test(v) || CIDV.test(v);
   function go(v) { if (v === "tracker" && TRACK && TRACK.ok && Date.now() - (TRACK._t || 0) > 30000) loadTrack();   // fresh numbers each time it's opened
     VIEW = okView(v) ? v : "home"; if (decodeURIComponent(location.hash.slice(1)) !== VIEW) history.replaceState(null, "", "#" + VIEW); side.classList.remove("open"); draw(); window.scrollTo(0, 0); blip(); }
   document.addEventListener("click", e => { const a = e.target.closest("[data-go]"); if (a) { e.preventDefault(); go(a.getAttribute("data-go")); } });
@@ -144,7 +145,7 @@
     document.querySelectorAll("[data-go]").forEach(a => a.classList.toggle("on", a.getAttribute("data-go") === navKey));
     document.querySelectorAll("[data-frame]").forEach(a => a.classList.toggle("on", "frame:" + a.getAttribute("data-frame") === VIEW));
     drawStrip();
-    const m = $("main"), framed = /^(form|frame):/.test(VIEW) || VIEW === "sop" || VIEW === "builder";
+    const m = $("main"), framed = /^(form|frame):/.test(VIEW) || VIEW === "sop" || VIEW === "builder" || CIDV.test(VIEW);
     let t = TITLES[VIEW] || ["TERMINAL", "Dashboard"];
     if (VIEW.indexOf("form:") === 0) { const f = myForms().find(x => x.id === VIEW.slice(5)); t = ["REPORTS", f ? f.title : "Report"]; }
     if (VIEW.indexOf("mydiv:") === 0 && window.MDTMyDiv) t = MDTMyDiv.title(VIEW);
@@ -169,6 +170,7 @@
         m.innerHTML = frameHTML(f.cid ? "cid.html?embed=1" : "forms.html?embed=1#" + f.id, f.icon, f.title, f.division ? f.division + " report" : (f.desc || "Filed straight to Discord and Division Command"));
         if (f.cid) { const bar = m.querySelector(".fv-bar"); if (bar) bar.remove(); }   // the case builder has its own header
       } else if (VIEW === "builder") m.innerHTML = frameHTML(BUILDER_URL, "🚓", "LSPD Report Builder", "Warnings, citations, summons, arrests and incidents", BUILDER_URL, "LOADING REPORT BUILDER…");
+      else if (CIDV.test(VIEW)) { m.innerHTML = frameHTML("cid-app.html?embed=1", "🔎", "CID investigations", "Cases, patrol reports, profiles, vehicles and weapons", "cid-app.html", "LOADING CID…"); const bar = m.querySelector(".fv-bar"); if (bar) bar.remove(); }   // it has its own tabs
       else if (VIEW === "sop") m.innerHTML = frameHTML(sopEmbed(sopUrl()), "📘", "LSPD SOP", "Policy, radio, pursuits, use of force", sopUrl());
       else if (VIEW === "frame:division.html") {
         const dv = ((DATA && DATA.profile) || LS.json("lspd_prof") || {}).divisions || [];

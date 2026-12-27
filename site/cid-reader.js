@@ -11,12 +11,13 @@ function guess(t) {
   return p;
 }
 // Reads the pasted report for things the MDT can link. Works on any layout.
-function scan(t, known = [], crew = {}) {
+function scan(t, known = [], crew = {}, onFile = {}) {
   const C = clean(t), U = C.toUpperCase(), out = [], seen = new Set(), add = (kind, v, note, hot) => { if (!seen.has(v)) { seen.add(v); out.push({ kind, v, note, hot }); } };
   known.forEach((n) => add('person', n, 'Has a profile', 1));
   const vs = /\bLSPD\s+VS\.?\s+([A-Za-z][A-Za-z.' -]{2,40}?)\s*(?:-\s*\d{4}|\||\n|$)/i.exec(C); if (vs && !known.some((n) => n.toUpperCase() === vs[1].trim().toUpperCase())) add('person', caps(vs[1]), 'No profile yet, one gets made', 0);
-  const file = (kind, v) => add(kind, v, 'Kept in the report', 0);
+  const flat = (x) => x.replace(/[^A-Z0-9]/g, ''), file = (kind, raw) => { const v = Object.keys(onFile).find((x) => flat(x) === flat(raw)) || raw; add(kind, v, v in onFile ? onFile[v] + ', on file' : 'New, a file gets made', v in onFile); };
   (U.match(/\bLS-?\d{5}\b/g) || []).forEach((v) => file('weapon', v, 'New serial'));
+  Object.keys(onFile).filter((v) => !/^LS-?\d/.test(v)).forEach((v) => file('vehicle', v));
   const plates = [...U.matchAll(/PLATE[^:\n]*[:#]?\s*([A-Z0-9]{4,8})\b/g)].map((m) => m[1]).concat(U.match(/\b\d{2}[A-Z]{3}\d{3}\b/g) || []);
   plates.filter((v) => /\d/.test(v)).forEach((v) => file('vehicle', v, 'New plate'));
   const car = !plates.length && /(?:OPERATING|DRIVING) AN? ([A-Z0-9' -]{3,40}?)(?= RECKLESS| AND | AT | NEAR | WITH | WEST| EAST| NORTH| SOUTH|[,.])/.exec(U); if (car) add('car', caps(car[1]), 'No plate in this report', 0);

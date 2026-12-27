@@ -7,12 +7,22 @@
   try { OPEN = JSON.parse(localStorage.getItem("mdt:mydivOpen") || "{}") || {}; } catch (e) {}
   const SUB = [["stats", "Division stats", "i-chart"], ["record", "My record", "i-shield"], ["certs", "My certs", "i-cert"], ["roster", "Roster", "i-file"], ["vehicles", "Vehicles", "i-car"], ["uniforms", "Uniforms", "i-shirt"]];
   const ICON = { "i-chart": "i-star" };
+  // CID investigations (cid-app.html): the entry only shows for people the CID storage lets in, so testers see it and nobody else does
+  let CIDOK = false, CIDASK = false;
+  const isCid = d => /^CID$/i.test(String(d.name || "").trim()), subs = id => CIDOK && LIST.some(d => d.id === id && isCid(d)) ? [["cases", "Investigations", "i-search"]].concat(SUB) : SUB;
+  function askCid() {
+    if (CIDASK || !LIST.some(isCid)) return; CIDASK = true;
+    let s = ""; try { s = localStorage.getItem("lspd_sess") || ""; } catch (e) {}
+    if (!s || s !== M().session) return;                                   // not while viewing the MDT as someone else
+    fetch("/api/cid", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ action: "me", session: s }) }).then(r => r.json())
+      .then(r => { if (r && r.ok) { CIDOK = true; nav(LIST); } }).catch(() => {});
+  }
   const ago = t => { const s = (Date.now() - t) / 1000; return s < 3600 ? Math.max(1, Math.round(s / 60)) + "m ago" : s < 86400 ? Math.round(s / 3600) + "h ago" : Math.round(s / 86400) + "d ago"; };
   const day = t => new Date(t).toLocaleDateString(undefined, { month: "short", day: "numeric" });
 
   // ---------- side menu ----------
   function nav(list) {
-    LIST = list || []; prefetch();
+    LIST = list || []; prefetch(); askCid();
     const grp = document.getElementById("myDivGrp"), box = document.getElementById("myDivNav"); if (!grp || !box) return;
     grp.hidden = !LIST.length; if (!LIST.length) { box.innerHTML = ""; return; }
     const cur = M().view ? M().view() : "";
@@ -21,7 +31,7 @@
       const on = !!OPEN[d.id] || cur.indexOf("mydiv:" + d.id + ":") === 0;
       const dt = ((M().data && M().data().duties) || []).find(x => x.div === d.id);
       return '<button type="button" class="fa md-dv' + (on ? " open" : "") + (dt ? " dt-" + dt.lvl : "") + '" data-mdtog="' + esc(d.id) + '" style="--dc:' + esc(d.color || "#2f7bff") + '" aria-expanded="' + on + '"><i class="md-dot"></i><span>' + esc(d.name) + '</span><svg class="md-car" viewBox="0 0 24 24"><path d="m6 9 6 6 6-6"/></svg></button>' +
-        '<div class="md-sub"' + (on ? "" : " hidden") + ">" + SUB.map(s => '<a data-go="mydiv:' + esc(d.id) + ":" + s[0] + '" class="' + (cur === "mydiv:" + d.id + ":" + s[0] ? "on" : "") + '"><svg><use href="#' + (ICON[s[2]] || s[2]) + '"/></svg><span>' + esc(s[1]) + "</span></a>").join("") + "</div>";
+        '<div class="md-sub"' + (on ? "" : " hidden") + ">" + subs(d.id).map(s => '<a data-go="mydiv:' + esc(d.id) + ":" + s[0] + '" class="' + (cur === "mydiv:" + d.id + ":" + s[0] ? "on" : "") + '"><svg><use href="#' + (ICON[s[2]] || s[2]) + '"/></svg><span>' + esc(s[1]) + "</span></a>").join("") + "</div>";
     }).join("");
   }
   document.addEventListener("click", e => {
@@ -55,7 +65,7 @@
   let PRE = false;
   function prefetch() { if (PRE || !LIST.length) return; PRE = true;
     setTimeout(() => LIST.forEach((d, i) => setTimeout(() => { const c = kept(d.id); if (!c || !c._t || Date.now() - c._t > 10 * 60e3) load(d.id); }, i * 4000)), 6000); }
-  function title(v) { const p = v.split(":"), d = LIST.find(x => x.id === p[1]), s = SUB.find(x => x[0] === p[2]); return [d ? d.name.toUpperCase() : "MY DIVISION", s ? s[1] : "Division"]; }
+  function title(v) { const p = v.split(":"), d = LIST.find(x => x.id === p[1]), s = p[2] === "cases" ? ["cases", "Investigations"] : SUB.find(x => x[0] === p[2]); return [d ? d.name.toUpperCase() : "MY DIVISION", s ? s[1] : "Division"]; }
 
   // ---------- pages ----------
   // the officer's own division ID card: division callsign + name up top, their billet, standing this week, what they've done for the
@@ -83,7 +93,7 @@
       ((P.fields || []).filter(f => !/bi-?weekly|requirement/i.test(f.k)).length ? '<dl class="md-pf">' + P.fields.filter(f => !/bi-?weekly|requirement/i.test(f.k)).map(f => "<div><dt>" + esc(f.k) + "</dt><dd>" + esc(f.v) + "</dd></div>").join("") + "</dl>" : "") +
       ((R.myCerts || []).length ? '<div class="md-bd">' + R.myCerts.map(c => '<span title="Certified">✓ ' + esc(c) + "</span>").join("") + "</div>" : "") + "</div>" +
       '<div class="md-svc"><div><b>' + (L.filed || 0) + "</b><small>reports filed</small></div><div><b>" + (L.assists || 0) + "</b><small>assists</small></div><div><b>" + (L.pts || 0) + "</b><small>division points</small></div><div><b>" + (L.best || 0) + "</b><small>best week</small></div></div></div>" +
-      '<div class="md-tabs" style="--dc:' + esc(dv.color || "#2f7bff") + '">' + SUB.map(s => '<a data-go="mydiv:' + esc(dv.id) + ":" + s[0] + '" class="' + (s[0] === sub ? "on" : "") + '">' + esc(s[1]) + "</a>").join("") + "</div>";
+      '<div class="md-tabs" style="--dc:' + esc(dv.color || "#2f7bff") + '">' + subs(dv.id).map(s => '<a data-go="mydiv:' + esc(dv.id) + ":" + s[0] + '" class="' + (s[0] === sub ? "on" : "") + '">' + esc(s[1]) + "</a>").join("") + "</div>";
   }
   function stats(R) {
     const me = R.me, need = R.division.quotaPts, f = need ? Math.min(1, me.ptsW / need) : 0, NW = R.division.inactWeeks;
