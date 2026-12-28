@@ -1,5 +1,6 @@
 // POST /api/cid  { action, session, ... }
 import { work, WORK_TABLES, WORK_READS, WORK_QUIET } from '../../lib/cid-work.js';
+import { court, COURT_TABLES, COURT_READS } from '../../lib/cid-court.js';
 // Who someone is comes from the MDT sign-in and the CID roster, never from what the browser claims.
 const STATUSES = ['Open', 'Active Investigation', 'Pending Warrant', 'Pending DA Review', 'Ready to close', 'Cold Case', 'Closed'];
 const PRIS = ['Low', 'Medium', 'High', 'Critical'], UNITS = ['Major Crimes', 'Gang Task Force'];
@@ -12,7 +13,7 @@ const postal = (v) => { if (v === '' || v == null) return null; const n = Number
 // CID roster title -> what they can do. Anyone not on the CID roster is patrol.
 export function roleFor(title) {
   const t = String(title || '').split('\u00b7').pop().trim().toLowerCase();
-  if (!/CID/i.test(title || '')) return 'officer';
+  if (!/CID/i.test(title || '')) return /VCAT - Roster/i.test(title || '') ? 'vcat' : 'officer';   // a VCAT roster, once there is one, gives its members the CID pages
   if (t === 'director' || t === 'deputy director') return 'command';
   if (t === 'honorary detective') return 'high';
   if (t === 'lead detective') return 'sup';
@@ -27,12 +28,15 @@ async function roster(env, request) {
   if (rosterNow && rosterAt > Date.now() - 60000) return rosterNow;
   const d = await (await env.ASSETS.fetch(new URL('/data/portal.json', request.url))).json(), byId = new Map(), byCs = new Map();
   for (const x of d.config.roster) { const [cs, ...n] = String(x.name || '').split('|'), o = { id: String(x.id || ''), cs: n.length ? cs.trim().toUpperCase() : '', name: (n.length ? n.join('|') : cs).trim(), extra: x.extra || '' }; if (!o.id) continue; byId.set(o.id, o); if (o.cs) byCs.set(o.cs, o); }
+  // The longest list of charges on any form is the penal code.
+  let best = []; const walk = (x) => { if (Array.isArray(x)) { const l = x.filter((o) => typeof o === 'string' && /\d+\s*Months?|\$\s*[\d,]+\s*Fine/i.test(o)); if (l.length > best.length) best = l; x.forEach(walk); } else if (x && typeof x === 'object') Object.values(x).forEach(walk); }; walk(d.config.forms); charges = [...new Set(best.map((x) => x.trim()))].sort();
   rosterAt = Date.now(); return (rosterNow = { byId, byCs });
 }
+let charges = [];
 const tag = (o) => (o.cs + ' ' + o.name).trim();
 const shown = (me, id) => { const o = id && me.R.byId.get(id); return o ? tag(o) : id ? 'Former member' : ''; };
 const crewOf = (me, cs) => me.R.byCs.get(String(cs).trim().toUpperCase());
-function leadId(me, v) { const cs = text(v, 12).toUpperCase(); if (!cs) return ''; const o = crewOf(me, cs); if (!o || roleFor(o.extra) === 'officer') throw new Stop(cs + ' is not on the CID roster.'); return o.id; }
+function leadId(me, v) { const cs = text(v, 12).toUpperCase(); if (!cs) return ''; const o = crewOf(me, cs); if (!o || ['officer', 'vcat'].includes(roleFor(o.extra))) throw new Stop(cs + ' is not on the CID roster.'); return o.id; }
 const FLAGS = { Vehicle: ['Stolen', 'BOLO', 'Impounded'], Weapon: ['Stolen', 'Used in a crime', 'In evidence'] };
 const plate = (v) => { const t = text(v, 20, 'Type the plate or serial.').toUpperCase().replace(/\s+/g, ''), k = key(t); if (k.length < 3) throw new Stop('Type the whole plate or serial.'); return { t, k }; };
 const photo = (v) => { const url = text(v, 300); if (!url) return ''; let u; try { u = new URL(url); } catch (_) { throw new Stop('That photo link does not look right.'); } if (u.protocol !== 'https:') throw new Stop('Photo links have to start with https.'); if (/(^|\.)discord(app)?\.(com|net)$/.test(u.hostname)) throw new Stop('Discord photo links stop working after a day. Use Imgur or Medal.'); return url; };
@@ -58,6 +62,8 @@ async function whoIs(env, request, session) {
 const isCid = (me) => me.role !== 'officer', isSup = (me) => ['sup', 'command', 'high'].includes(me.role);
 const needCid = (me) => { if (!isCid(me)) throw new Stop('This is for CID only.', 403); }, needSup = (me) => { if (!isSup(me)) throw new Stop('A Lead Detective or CID command has to do this.', 403); };
 const all = async (q) => (await q.all()).results;
+
+const pics = async (db, me, id) => ({ photos: (await all(db.prepare('SELECT id, url, cap, who, who_id, locked, at FROM photos WHERE ref = ?' + (isCid(me) ? '' : ' AND locked = 0') + ' ORDER BY at DESC').bind(id))).map(({ who_id, ...p }) => ({ ...p, can: who_id === me.id || isSup(me) })) });
 
 export const api = {
   async me(db, me) { return { me: { cs: me.cs, name: me.name, role: me.role } }; },
@@ -101,7 +107,7 @@ export const api = {
     if (!c || (!isCid(me) && !on)) throw new Stop('That case is not on file.', 404);
     c.lead_cs = ((c.lead && me.R.byId.get(c.lead)) || {}).cs || ''; c.lead = shown(me, c.lead);
     if (!isCid(me)) return { kase: { no: c.no, title: c.title, type: c.type, unit: c.unit, lead: c.lead, status: c.status }, notes: await all(db.prepare('SELECT who, body, at FROM case_notes WHERE no = ? AND open = 1 ORDER BY at DESC').bind(no)) };
-    return { kase: c, officers: (await all(db.prepare('SELECT officer_id FROM case_crew WHERE no = ?').bind(no))).map((o) => shown(me, o.officer_id)).sort(), people: await all(db.prepare('SELECT p.id, p.name, x.role FROM case_people x JOIN people p ON p.id = x.person_id WHERE x.no = ?').bind(no)), files: await all(db.prepare('SELECT f.id, f.tag, f.name FROM case_files x JOIN files f ON f.id = x.file_id WHERE x.no = ?').bind(no)), notes: await all(db.prepare('SELECT who, body, open, at FROM case_notes WHERE no = ? ORDER BY at DESC').bind(no)) };
+    return { kase: c, officers: (await all(db.prepare('SELECT officer_id FROM case_crew WHERE no = ?').bind(no))).map((o) => shown(me, o.officer_id)).sort(), warrants: (await all(db.prepare('SELECT id, type, who, stage, judge FROM warrants WHERE no = ? ORDER BY at').bind(no))), people: await all(db.prepare('SELECT p.id, p.name, x.role FROM case_people x JOIN people p ON p.id = x.person_id WHERE x.no = ?').bind(no)), files: await all(db.prepare('SELECT f.id, f.tag, f.name FROM case_files x JOIN files f ON f.id = x.file_id WHERE x.no = ?').bind(no)), notes: await all(db.prepare('SELECT who, body, open, at FROM case_notes WHERE no = ? ORDER BY at DESC').bind(no)) };
   },
   async caseNew(db, me, d, now) {
     needCid(me); const no = await newNo(db, now);
@@ -113,12 +119,12 @@ export const api = {
     needCid(me); const no = text(d.no, 20, 'Pick a case.'), set = {}, p = d.set || {};
     if ('status' in p) { if (!STATUSES.includes(p.status)) throw new Stop('Pick a status from the list.'); if (p.status === 'Closed') needSup(me); set.status = p.status; }
     if ('lead' in p) { needSup(me); set.lead = leadId(me, p.lead); } if ('title' in p) set.title = text(p.title, 120, 'Give the case a title.'); if ('summary' in p) set.summary = text(p.summary, 4000);
-    if ('pri' in p) { if (!PRIS.includes(p.pri)) throw new Stop('Pick a priority from the list.'); set.pri = p.pri; } if ('postal' in p) set.postal = postal(p.postal);
+    if ('pri' in p) { if (!PRIS.includes(p.pri)) throw new Stop('Pick a priority from the list.'); set.pri = p.pri; } if ('postal' in p) set.postal = postal(p.postal); if ('unit' in p) { if (!UNITS.includes(p.unit)) throw new Stop('Pick a unit from the list.'); set.unit = p.unit; } if ('type' in p) set.type = text(p.type, 60, 'Pick a type.');
     const k = Object.keys(set); if (!k.length) throw new Stop('Nothing to change.');
     const now1 = await db.prepare('SELECT status FROM cases WHERE no = ?').bind(no).first(); if (!now1) throw new Stop('That case is not on file.', 404); if (now1.status === 'Closed') needSup(me);
     const r = await db.prepare('UPDATE cases SET ' + k.map((x) => x + ' = ?').join(', ') + ', updated_at = ?, ver = ver + 1 WHERE no = ? AND ver = ?').bind(...k.map((x) => set[x]), now, no, Number(d.ver)).run();
     if (!r.meta.changes) throw new Stop('Someone else just changed this case. Look at the new version, then try again.', 409);
-    await db.prepare('INSERT INTO case_notes VALUES (?,?,?,?,0,?)').bind(uid(), no, me.tag, k.map((x) => 'Changed ' + x + (['status', 'lead', 'pri'].includes(x) ? ' to ' + ((x === 'lead' ? shown(me, set.lead) : set[x]) || 'nobody') : '')).join('. ') + '.', now).run(); return { ver: Number(d.ver) + 1 };
+    await db.prepare('INSERT INTO case_notes VALUES (?,?,?,?,0,?)').bind(uid(), no, me.tag, k.map((x) => 'Changed ' + (x === 'pri' ? 'priority' : x) + (['status', 'lead', 'pri', 'unit'].includes(x) ? ' to ' + ((x === 'lead' ? shown(me, set.lead) : set[x]) || 'nobody') : '')).join('. ') + '.', now).run(); return { ver: Number(d.ver) + 1 };
   },
   async caseNote(db, me, d, now) {
     const no = text(d.no, 20, 'Pick a case.'), c = await db.prepare('SELECT status FROM cases WHERE no = ?').bind(no).first(), on = isCid(me) || await db.prepare('SELECT 1 x FROM case_crew WHERE no = ? AND officer_id = ?').bind(no, me.id).first(); if (!c || !on) throw new Stop('That case is not on file.', 404);
@@ -172,7 +178,7 @@ export const api = {
   async file(db, me, d) {
     const id = text(d.id, 60, 'Pick a file.'), f = await db.prepare('SELECT * FROM files WHERE id = ?').bind(id).first(); if (!f) throw new Stop('That file is not on record.', 404); delete f.tag_key;
     const o = f.owner && await db.prepare('SELECT id, name FROM people WHERE id = ?').bind(f.owner).first(), cs = await all(db.prepare('SELECT c.no, c.title, c.lead, c.status FROM case_files x JOIN cases c ON c.no = x.no WHERE x.file_id = ?').bind(id)), on = cs.filter(live);
-    return { file: { ...f, owner: o || null }, flagList: FLAGS[f.kind], log: await all(db.prepare('SELECT body, who, postal, locked, at FROM file_log WHERE file_id = ?' + (isCid(me) ? '' : ' AND locked = 0') + ' ORDER BY at DESC LIMIT 300').bind(id)), ...(isCid(me) ? { cases: cs.map((c) => ({ ...c, lead: shown(me, c.lead) })) } : { interest: on.length > 0, contact: shown(me, (on.find((c) => c.lead) || {}).lead) || 'CID' }) };
+    return { ...(await pics(db, me, id)), file: { ...f, owner: o || null }, flagList: FLAGS[f.kind], log: await all(db.prepare('SELECT body, who, postal, locked, at FROM file_log WHERE file_id = ?' + (isCid(me) ? '' : ' AND locked = 0') + ' ORDER BY at DESC LIMIT 300').bind(id)), ...(isCid(me) ? { cases: cs.map((c) => ({ ...c, lead: shown(me, c.lead) })) } : { interest: on.length > 0, contact: shown(me, (on.find((c) => c.lead) || {}).lead) || 'CID' }) };
   },
   async fileNew(db, me, d, now) {
     const t = plate(d.tag), kind = d.kind === 'Weapon' ? 'Weapon' : 'Vehicle', old = await db.prepare('SELECT id FROM files WHERE tag_key = ?').bind(t.k).first(); if (old) return { id: old.id, already: true };
@@ -199,24 +205,26 @@ export const api = {
   },
   async personEdit(db, me, d, now) {
     const id = text(d.id, 60, 'Pick a profile.'), p = d.set || {}, set = {}; for (const [k, m] of [['aka', 120], ['dob', 40], ['phone', 40], ['gang', 80]]) if (k in p) set[k] = text(p[k], m);
+    if ('name' in p) { const n = text(p.name, 80, 'Add a name or description.'), nk = key(n); if (!nk) throw new Stop('Add a name or description.'); const o = await db.prepare('SELECT id FROM people WHERE name_key = ? AND id <> ?').bind(nk, id).first(); if (o) throw new Stop(n + ' already has a profile.'); set.name = n; set.name_key = nk; }
     if ('flags' in p) { if (!Array.isArray(p.flags)) throw new Stop('Bad request.'); set.flags = JSON.stringify(p.flags.filter((f) => ['Armed', 'Flight risk'].includes(f))); } const k = Object.keys(set); if (!k.length) throw new Stop('Nothing to change.');
     const r = await db.prepare('UPDATE people SET ' + k.map((x) => x + ' = ?').join(', ') + ', updated_at = ?, ver = ver + 1 WHERE id = ? AND ver = ?').bind(...k.map((x) => set[x]), now, id, Number(d.ver)).run(); if (!r.meta.changes) throw new Stop('Someone else just changed this profile. Look at the new version, then try again.', 409);
-    await db.prepare("INSERT INTO person_log VALUES (?,?,'Note',?,?,0,?)").bind(uid(), id, 'flags' in set ? 'Flags are now: ' + (JSON.parse(set.flags).join(', ') || 'none') : 'Updated the details', me.tag, now).run(); return {};
+    if (set.name) await db.batch([db.prepare("UPDATE board_cards SET title = ? WHERE kind = 'person' AND ref = ?").bind(set.name, id), db.prepare('UPDATE warrants SET who = ? WHERE person_id = ? AND stage < 3').bind(set.name, id)]);
+    await db.prepare("INSERT INTO person_log VALUES (?,?,'Note',?,?,0,?)").bind(uid(), id, 'flags' in set ? 'Flags are now: ' + (JSON.parse(set.flags).join(', ') || 'none') : ('name' in set ? 'Now known as ' + set.name : 'Updated the details'), me.tag, now).run(); return {};
   },
   async people(db, me, d) { const q = key(text(d.q, 60)); return { list: await all(db.prepare('SELECT id, name, aka, gang, flags FROM people WHERE name_key LIKE ? ORDER BY updated_at DESC LIMIT 100').bind('%' + q + '%')) }; },
   async person(db, me, d) {
     const id = text(d.id, 60, 'Pick a profile.'), p = await db.prepare('SELECT * FROM people WHERE id = ?').bind(id).first(); if (!p) throw new Stop('That profile is not on file.', 404); delete p.name_key;
     const cs = await all(db.prepare("SELECT c.no, c.title, c.lead, c.status FROM case_people x JOIN cases c ON c.no = x.no WHERE x.person_id = ?").bind(id)), live = cs.filter((c) => !['Closed', 'Cold Case'].includes(c.status));
-    return { files: await all(db.prepare('SELECT id, tag, name FROM files WHERE owner = ?').bind(id)), person: p, log: await all(db.prepare('SELECT kind, body, who, locked, at FROM person_log WHERE person_id = ?' + (isCid(me) ? '' : ' AND locked = 0') + ' ORDER BY at DESC LIMIT 300').bind(id)), ...(isCid(me) ? { cases: cs, gangs: await all(db.prepare('SELECT g.id, g.name, m.rank, m.why FROM gang_members m JOIN gangs g ON g.id = m.gang WHERE m.person_id = ?').bind(id)) } : { interest: live.length > 0, contact: shown(me, (live.find((c) => c.lead) || {}).lead) || 'CID' }) };
+    return { ...(await pics(db, me, id)), warrants: (await all(db.prepare('SELECT id, no, why, judge, stage, pub, signed_at FROM warrants WHERE person_id = ? AND ' + (isCid(me) ? 'stage < 3' : 'stage = 2 AND pub = 1') + ' ORDER BY at').bind(id))).map((w) => isCid(me) ? { ...w, why: JSON.parse(w.why) } : { why: JSON.parse(w.why), judge: w.judge, stage: 2, signed_at: w.signed_at }), ...(isCid(me) ? { target: await db.prepare('SELECT why, who FROM vcat_targets WHERE person_id = ?').bind(id).first() } : {}), files: await all(db.prepare('SELECT id, tag, name FROM files WHERE owner = ?').bind(id)), person: p, log: await all(db.prepare('SELECT kind, body, who, locked, at FROM person_log WHERE person_id = ?' + (isCid(me) ? '' : ' AND locked = 0') + ' ORDER BY at DESC LIMIT 300').bind(id)), ...(isCid(me) ? { cases: cs, gangs: await all(db.prepare('SELECT g.id, g.name, m.rank, m.why FROM gang_members m JOIN gangs g ON g.id = m.gang WHERE m.person_id = ?').bind(id)) } : { interest: live.length > 0, contact: shown(me, (live.find((c) => c.lead) || {}).lead) || 'CID' }) };
   },
   async personNote(db, me, d, now) {
     const id = text(d.id, 60, 'Pick a profile.'), body = text(d.text, 2000, 'Type something first.'); if (!await db.prepare('SELECT 1 x FROM people WHERE id = ?').bind(id).first()) throw new Stop('That profile is not on file.', 404);
     await db.batch([db.prepare("INSERT INTO person_log VALUES (?,?,'Note',?,?,?,?)").bind(uid(), id, body, me.tag, isCid(me) && d.locked ? 1 : 0, now), db.prepare('UPDATE people SET updated_at = ? WHERE id = ?').bind(now, id)]); return {};
   }
 };
-Object.assign(api, work({ Stop, text, key, uid, postal, all, needCid, needSup, shown, crewOf, putPerson, putFile, putLog, plate, photo }));
+Object.assign(api, work({ Stop, text, key, uid, postal, all, needCid, needSup, shown, crewOf, putPerson, putFile, putLog, plate, photo }), court({ Stop, text, key, uid, postal, all, needCid, needSup, isCid, isSup, shown, crewOf, putPerson, putFile, putLog, plate, photo, chargeList: async () => charges }));
 async function newNo(db, now) { const y = String(new Date(now).getUTCFullYear()).slice(2); for (let i = 0; i < 20; i++) { const no = 'CID-' + y + '-' + String(crypto.getRandomValues(new Uint32Array(1))[0] % 10000).padStart(4, '0'); if (!await db.prepare('SELECT 1 x FROM cases WHERE no = ?').bind(no).first()) return no; } throw new Stop('Could not make a case number. Try again.', 503); }
-const READS = new Set([...WORK_READS, 'mapData', 'files', 'file', 'me', 'referMine', 'referInbox', 'cases', 'caseOpen', 'people', 'person', 'match']);
+const READS = new Set([...WORK_READS, ...COURT_READS, 'mapData', 'files', 'file', 'me', 'referMine', 'referInbox', 'cases', 'caseOpen', 'people', 'person', 'match']);
 
 export async function run(env, me, d, now = Date.now()) {
   if (!Object.hasOwn(api, d.action)) throw new Stop('Unknown action.', 404); const read = READS.has(d.action);
@@ -246,7 +254,7 @@ export async function onRequestPost({ request, env }) {
     const o = request.headers.get('origin'); if (o && new URL(o).host !== new URL(request.url).host) throw new Stop('Not allowed.', 403);
     const d = await request.json().catch(() => null); if (!d || typeof d !== 'object') throw new Stop('Bad request.');
     const me = await whoIs(env, request, d.session);
-    if (!ready) { await env.CID_DB.batch([env.CID_DB.prepare('CREATE TABLE IF NOT EXISTS case_crew (no TEXT NOT NULL, officer_id TEXT NOT NULL, PRIMARY KEY (no, officer_id))'), env.CID_DB.prepare('CREATE INDEX IF NOT EXISTS case_crew_o ON case_crew (officer_id)'), ...FILE_TABLES.concat(WORK_TABLES).map((q) => env.CID_DB.prepare(q))]); ready = true; }
+    if (!ready) { await env.CID_DB.batch([env.CID_DB.prepare('CREATE TABLE IF NOT EXISTS case_crew (no TEXT NOT NULL, officer_id TEXT NOT NULL, PRIMARY KEY (no, officer_id))'), env.CID_DB.prepare('CREATE INDEX IF NOT EXISTS case_crew_o ON case_crew (officer_id)'), ...FILE_TABLES.concat(WORK_TABLES, COURT_TABLES).map((q) => env.CID_DB.prepare(q))]); ready = true; }
     return json(await run(env, me, d));
   } catch (e) { if (e instanceof Stop) return json({ ok: false, error: e.message }, e.status); console.error(e); return json({ ok: false, error: 'Something went wrong. Nothing was lost, try again.' }, 500); }
 }
