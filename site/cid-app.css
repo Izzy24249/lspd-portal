@@ -17,3 +17,5 @@ label{display:block;font-weight:600;margin:14px 0 5px}label:first-child{margin-t
 .plate{font-family:'JetBrains Mono',monospace;font-weight:700}
 /* inside the MDT: tabs across the top instead of a second side menu */
 .embed .shell{display:block;min-height:0;background:transparent}.embed body{background:transparent}.embed .nav{flex-direction:row;flex-wrap:wrap;gap:6px;padding:10px 20px;border-right:0;border-bottom:1px solid #1f2d47;background:rgba(7,11,18,.6)}.embed .nav a{gap:8px;border:1px solid #1f2d47}.embed .head{background:linear-gradient(90deg,rgba(22,48,95,.75),transparent)}
+.mapcols{align-items:stretch}.mapwrap{flex:3 1 520px;min-width:0}.mapside{flex:1 1 290px;min-width:0;display:flex;flex-direction:column;gap:14px}.mapbox{height:max(420px,calc(100vh - 230px));border:1px solid #1f2d47;border-radius:10px;overflow:hidden;background:#103c68}.mapbox canvas{display:block;width:100%;height:100%;touch-action:none;cursor:crosshair}
+.tg{min-height:40px}.tg[aria-pressed=true]{background:#4c8dff;border-color:#4c8dff;color:#04102a}

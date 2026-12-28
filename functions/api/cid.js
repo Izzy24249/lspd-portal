@@ -140,6 +140,33 @@ export const api = {
     needCid(me); const no = text(d.no, 20, 'Pick a case.'), t = plate(d.tag), kind = d.kind === 'Weapon' ? 'Weapon' : 'Vehicle'; if (!await db.prepare('SELECT 1 x FROM cases WHERE no = ?').bind(no).first()) throw new Stop('That case is not on file.', 404);
     await db.batch([putFile(db, t, kind, kind, now), db.prepare('INSERT OR IGNORE INTO case_files SELECT ?, id FROM files WHERE tag_key = ?').bind(no, t.k), putLog(db, t.k, 'Linked to ' + no, me.tag, null, 1, now), db.prepare('INSERT INTO case_notes VALUES (?,?,?,?,0,?)').bind(uid(), no, me.tag, 'Added ' + t.t + ' to the case.', now), db.prepare('UPDATE cases SET updated_at = ? WHERE no = ?').bind(now, no)]); return {};
   },
+  async mapData(db, me, d, now) {
+    const a = await all(db.prepare("SELECT * FROM areas WHERE owner_id = ? OR (scope = 'lspd' AND (expires IS NULL OR expires > ?))" + (isCid(me) ? " OR scope = 'cid'" : '') + ' ORDER BY at LIMIT 300').bind(me.id, now));
+    const areas = a.map((x) => { const mine = x.owner_id === me.id, over = x.scope === 'lspd' && x.expires && x.expires <= now; return { id: x.id, name: x.name, note: x.note, color: x.color, pts: JSON.parse(x.pts), scope: over ? '' : x.scope, expires: over ? null : x.expires, by: shown(me, x.owner_id), mine, can: mine || isSup(me) }; });
+    // A BOLO sits at its latest sighting that everyone is allowed to see.
+    const bolos = (await all(db.prepare("SELECT f.id, f.tag, f.name, (SELECT postal FROM file_log l WHERE l.file_id = f.id AND l.locked = 0 AND l.postal IS NOT NULL ORDER BY l.at DESC LIMIT 1) postal FROM files f WHERE f.flags LIKE '%\"BOLO\"%' LIMIT 200"))).filter((b) => b.postal);
+    if (!isCid(me)) return { areas, bolos };
+    return { areas, bolos, cases: await all(db.prepare("SELECT no, title, postal FROM cases WHERE status NOT IN ('Closed', 'Cold Case') ORDER BY updated_at DESC LIMIT 300")), pins: await all(db.prepare("SELECT p.id, p.no, p.title, p.url, p.postal FROM case_pins p JOIN cases c ON c.no = p.no WHERE c.status NOT IN ('Closed', 'Cold Case') ORDER BY p.at LIMIT 1000")) };
+  },
+  async areaSave(db, me, d, now) {
+    const color = /^#[0-9a-f]{6}$/i.test(d.color || '') ? d.color : '#ff5d6c', name = text(d.name, 80, 'Name the area.'), note = text(d.note, 300);
+    if (d.id) { const q = await db.prepare('UPDATE areas SET name = ?, note = ?, color = ? WHERE id = ? AND owner_id = ?').bind(name, note, color, text(d.id, 60), me.id).run(); if (!q.meta.changes) throw new Stop('Only the officer who made it can change it.', 403); return { id: d.id }; }
+    const pts = d.pts; if (!Array.isArray(pts) || pts.length < 3 || pts.length > 100 || !pts.every((p) => Array.isArray(p) && p.length === 2 && p[0] >= 0 && p[0] <= 8192 && p[1] >= 0 && p[1] <= 12288)) throw new Stop('Draw at least 3 corners on the map.');
+    const n = await db.prepare('SELECT COUNT(*) c FROM areas WHERE owner_id = ?').bind(me.id).first(); if (n.c >= 40) throw new Stop('You have 40 areas already. Delete one first.');
+    const id = uid(); await db.prepare("INSERT INTO areas (id, owner_id, name, note, color, pts, scope, expires, at) VALUES (?,?,?,?,?,?,'',NULL,?)").bind(id, me.id, name, note, color, JSON.stringify(pts.map((p) => p.map(Math.round))), now).run(); return { id };
+  },
+  async areaShare(db, me, d, now) {
+    const a = await db.prepare('SELECT * FROM areas WHERE id = ?').bind(text(d.id, 60)).first(), mine = a && a.owner_id === me.id, seesIt = a && (mine || (a.scope && isSup(me))); if (!seesIt) throw new Stop('That area is not on the map.', 404);
+    const scope = ['lspd', 'cid'].includes(d.scope) ? d.scope : ''; if (scope === 'cid') needCid(me); if (!mine && scope && !(scope === a.scope && d.keep)) throw new Stop('Only the officer who made it can share it.', 403);
+    await db.prepare('UPDATE areas SET scope = ?, expires = ? WHERE id = ?').bind(scope, scope === 'lspd' && !d.keep ? now + 7 * 86400e3 : null, a.id).run(); return {};
+  },
+  async areaRemove(db, me, d) { const q = await db.prepare('DELETE FROM areas WHERE id = ? AND owner_id = ?').bind(text(d.id, 60), me.id).run(); if (!q.meta.changes) throw new Stop('Only the officer who made it can delete it.', 403); return {}; },
+  async pinAdd(db, me, d, now) {
+    needCid(me); const no = text(d.no, 20, 'Pick a case.'), title = text(d.title, 80, 'Say what is here.'), p = postal(d.postal), url = text(d.url, 300); if (p === null) throw new Stop('Pick a spot on the map.'); if (!await db.prepare('SELECT 1 x FROM cases WHERE no = ?').bind(no).first()) throw new Stop('That case is not on file.', 404);
+    if (url) { let u; try { u = new URL(url); } catch (_) { throw new Stop('That photo link does not look right.'); } if (u.protocol !== 'https:') throw new Stop('Photo links have to start with https.'); if (/(^|\.)discord(app)?\.(com|net)$/.test(u.hostname)) throw new Stop('Discord photo links stop working after a day. Use Imgur or Medal.'); }
+    await db.batch([db.prepare('INSERT INTO case_pins VALUES (?,?,?,?,?,?,?)').bind(uid(), no, title, url, p, me.tag, now), db.prepare('INSERT INTO case_notes VALUES (?,?,?,?,0,?)').bind(uid(), no, me.tag, 'Pinned postal ' + p + ' on the map: ' + title, now), db.prepare('UPDATE cases SET updated_at = ? WHERE no = ?').bind(now, no)]); return {};
+  },
+  async pinRemove(db, me, d) { needCid(me); await db.prepare('DELETE FROM case_pins WHERE id = ?').bind(text(d.id, 60)).run(); return {}; },
   async files(db, me, d) { const q = text(d.q, 60), k = key(q), kind = FLAGS[d.kind] ? d.kind : ''; return { list: await all(db.prepare('SELECT id, tag, kind, name, flags FROM files WHERE (tag_key LIKE ? OR UPPER(name) LIKE ?) AND (? = \'\' OR kind = ?) ORDER BY updated_at DESC LIMIT 100').bind('%' + k + '%', '%' + q.toUpperCase().replace(/[%_]/g, '') + '%', kind, kind)) }; },
   async file(db, me, d) {
     const id = text(d.id, 60, 'Pick a file.'), f = await db.prepare('SELECT * FROM files WHERE id = ?').bind(id).first(); if (!f) throw new Stop('That file is not on record.', 404); delete f.tag_key;
@@ -187,7 +214,7 @@ export const api = {
   }
 };
 async function newNo(db, now) { const y = String(new Date(now).getUTCFullYear()).slice(2); for (let i = 0; i < 20; i++) { const no = 'CID-' + y + '-' + String(crypto.getRandomValues(new Uint32Array(1))[0] % 10000).padStart(4, '0'); if (!await db.prepare('SELECT 1 x FROM cases WHERE no = ?').bind(no).first()) return no; } throw new Stop('Could not make a case number. Try again.', 503); }
-const READS = new Set(['files', 'file', 'me', 'referMine', 'referInbox', 'cases', 'caseOpen', 'people', 'person', 'match']);
+const READS = new Set(['mapData', 'files', 'file', 'me', 'referMine', 'referInbox', 'cases', 'caseOpen', 'people', 'person', 'match']);
 
 export async function run(env, me, d, now = Date.now()) {
   if (!Object.hasOwn(api, d.action)) throw new Stop('Unknown action.', 404); const read = READS.has(d.action);
@@ -203,7 +230,12 @@ const FILE_TABLES = [
   "CREATE TABLE IF NOT EXISTS file_log (id TEXT PRIMARY KEY, file_id TEXT NOT NULL, body TEXT NOT NULL, who TEXT NOT NULL, postal INTEGER, locked INTEGER NOT NULL DEFAULT 0, at INTEGER NOT NULL)",
   "CREATE INDEX IF NOT EXISTS file_log_f ON file_log (file_id, at)",
   "CREATE TABLE IF NOT EXISTS case_files (no TEXT NOT NULL, file_id TEXT NOT NULL, PRIMARY KEY (no, file_id))",
-  "CREATE INDEX IF NOT EXISTS case_files_f ON case_files (file_id)"
+  "CREATE INDEX IF NOT EXISTS case_files_f ON case_files (file_id)",
+  "CREATE TABLE IF NOT EXISTS areas (id TEXT PRIMARY KEY, owner_id TEXT NOT NULL, name TEXT NOT NULL, note TEXT NOT NULL DEFAULT '', color TEXT NOT NULL, pts TEXT NOT NULL, scope TEXT NOT NULL DEFAULT '', expires INTEGER, at INTEGER NOT NULL)",
+  "CREATE INDEX IF NOT EXISTS areas_owner ON areas (owner_id)",
+  "CREATE INDEX IF NOT EXISTS areas_scope ON areas (scope)",
+  "CREATE TABLE IF NOT EXISTS case_pins (id TEXT PRIMARY KEY, no TEXT NOT NULL, title TEXT NOT NULL, url TEXT NOT NULL DEFAULT '', postal INTEGER NOT NULL, who TEXT NOT NULL, at INTEGER NOT NULL)",
+  "CREATE INDEX IF NOT EXISTS case_pins_no ON case_pins (no)"
 ];
 let ready = false;
 export async function onRequestPost({ request, env }) {
