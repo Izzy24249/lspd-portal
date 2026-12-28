@@ -1,4 +1,5 @@
 // POST /api/cid  { action, session, ... }
+import { work, WORK_TABLES, WORK_READS, WORK_QUIET } from '../../lib/cid-work.js';
 // Who someone is comes from the MDT sign-in and the CID roster, never from what the browser claims.
 const STATUSES = ['Open', 'Active Investigation', 'Pending Warrant', 'Pending DA Review', 'Ready to close', 'Cold Case', 'Closed'];
 const PRIS = ['Low', 'Medium', 'High', 'Critical'], UNITS = ['Major Crimes', 'Gang Task Force'];
@@ -34,6 +35,7 @@ const crewOf = (me, cs) => me.R.byCs.get(String(cs).trim().toUpperCase());
 function leadId(me, v) { const cs = text(v, 12).toUpperCase(); if (!cs) return ''; const o = crewOf(me, cs); if (!o || roleFor(o.extra) === 'officer') throw new Stop(cs + ' is not on the CID roster.'); return o.id; }
 const FLAGS = { Vehicle: ['Stolen', 'BOLO', 'Impounded'], Weapon: ['Stolen', 'Used in a crime', 'In evidence'] };
 const plate = (v) => { const t = text(v, 20, 'Type the plate or serial.').toUpperCase().replace(/\s+/g, ''), k = key(t); if (k.length < 3) throw new Stop('Type the whole plate or serial.'); return { t, k }; };
+const photo = (v) => { const url = text(v, 300); if (!url) return ''; let u; try { u = new URL(url); } catch (_) { throw new Stop('That photo link does not look right.'); } if (u.protocol !== 'https:') throw new Stop('Photo links have to start with https.'); if (/(^|\.)discord(app)?\.(com|net)$/.test(u.hostname)) throw new Stop('Discord photo links stop working after a day. Use Imgur or Medal.'); return url; };
 const live = (c) => !['Closed', 'Cold Case'].includes(c.status);
 // Statements that put a name on file (if needed), so it can be linked in the same save.
 const putPerson = (db, name, now) => db.prepare('INSERT OR IGNORE INTO people (id, name, name_key, updated_at) VALUES (?,?,?,?)').bind(uid(), name, key(name), now);
@@ -146,7 +148,7 @@ export const api = {
     // A BOLO sits at its latest sighting that everyone is allowed to see.
     const bolos = (await all(db.prepare("SELECT f.id, f.tag, f.name, (SELECT postal FROM file_log l WHERE l.file_id = f.id AND l.locked = 0 AND l.postal IS NOT NULL ORDER BY l.at DESC LIMIT 1) postal FROM files f WHERE f.flags LIKE '%\"BOLO\"%' LIMIT 200"))).filter((b) => b.postal);
     if (!isCid(me)) return { areas, bolos };
-    return { areas, bolos, cases: await all(db.prepare("SELECT no, title, postal FROM cases WHERE status NOT IN ('Closed', 'Cold Case') ORDER BY updated_at DESC LIMIT 300")), pins: await all(db.prepare("SELECT p.id, p.no, p.title, p.url, p.postal FROM case_pins p JOIN cases c ON c.no = p.no WHERE c.status NOT IN ('Closed', 'Cold Case') ORDER BY p.at LIMIT 1000")) };
+    return { areas, bolos, cases: await all(db.prepare("SELECT no, title, postal FROM cases WHERE status NOT IN ('Closed', 'Cold Case') ORDER BY updated_at DESC LIMIT 300")), pins: await all(db.prepare("SELECT p.id, p.no, p.title, p.url, p.postal FROM case_pins p JOIN cases c ON c.no = p.no WHERE c.status NOT IN ('Closed', 'Cold Case') ORDER BY p.at LIMIT 1000")), turf: (await all(db.prepare('SELECT t.id, t.gang, t.pts, g.name, g.color FROM gang_turf t JOIN gangs g ON g.id = t.gang ORDER BY t.at LIMIT 500'))).map((t) => ({ ...t, pts: JSON.parse(t.pts) })) };
   },
   async areaSave(db, me, d, now) {
     const color = /^#[0-9a-f]{6}$/i.test(d.color || '') ? d.color : '#ff5d6c', name = text(d.name, 80, 'Name the area.'), note = text(d.note, 300);
@@ -162,8 +164,7 @@ export const api = {
   },
   async areaRemove(db, me, d) { const q = await db.prepare('DELETE FROM areas WHERE id = ? AND owner_id = ?').bind(text(d.id, 60), me.id).run(); if (!q.meta.changes) throw new Stop('Only the officer who made it can delete it.', 403); return {}; },
   async pinAdd(db, me, d, now) {
-    needCid(me); const no = text(d.no, 20, 'Pick a case.'), title = text(d.title, 80, 'Say what is here.'), p = postal(d.postal), url = text(d.url, 300); if (p === null) throw new Stop('Pick a spot on the map.'); if (!await db.prepare('SELECT 1 x FROM cases WHERE no = ?').bind(no).first()) throw new Stop('That case is not on file.', 404);
-    if (url) { let u; try { u = new URL(url); } catch (_) { throw new Stop('That photo link does not look right.'); } if (u.protocol !== 'https:') throw new Stop('Photo links have to start with https.'); if (/(^|\.)discord(app)?\.(com|net)$/.test(u.hostname)) throw new Stop('Discord photo links stop working after a day. Use Imgur or Medal.'); }
+    needCid(me); const no = text(d.no, 20, 'Pick a case.'), title = text(d.title, 80, 'Say what is here.'), p = postal(d.postal), url = photo(d.url); if (p === null) throw new Stop('Pick a spot on the map.'); if (!await db.prepare('SELECT 1 x FROM cases WHERE no = ?').bind(no).first()) throw new Stop('That case is not on file.', 404);
     await db.batch([db.prepare('INSERT INTO case_pins VALUES (?,?,?,?,?,?,?)').bind(uid(), no, title, url, p, me.tag, now), db.prepare('INSERT INTO case_notes VALUES (?,?,?,?,0,?)').bind(uid(), no, me.tag, 'Pinned postal ' + p + ' on the map: ' + title, now), db.prepare('UPDATE cases SET updated_at = ? WHERE no = ?').bind(now, no)]); return {};
   },
   async pinRemove(db, me, d) { needCid(me); await db.prepare('DELETE FROM case_pins WHERE id = ?').bind(text(d.id, 60)).run(); return {}; },
@@ -206,21 +207,22 @@ export const api = {
   async person(db, me, d) {
     const id = text(d.id, 60, 'Pick a profile.'), p = await db.prepare('SELECT * FROM people WHERE id = ?').bind(id).first(); if (!p) throw new Stop('That profile is not on file.', 404); delete p.name_key;
     const cs = await all(db.prepare("SELECT c.no, c.title, c.lead, c.status FROM case_people x JOIN cases c ON c.no = x.no WHERE x.person_id = ?").bind(id)), live = cs.filter((c) => !['Closed', 'Cold Case'].includes(c.status));
-    return { files: await all(db.prepare('SELECT id, tag, name FROM files WHERE owner = ?').bind(id)), person: p, log: await all(db.prepare('SELECT kind, body, who, locked, at FROM person_log WHERE person_id = ?' + (isCid(me) ? '' : ' AND locked = 0') + ' ORDER BY at DESC LIMIT 300').bind(id)), ...(isCid(me) ? { cases: cs } : { interest: live.length > 0, contact: shown(me, (live.find((c) => c.lead) || {}).lead) || 'CID' }) };
+    return { files: await all(db.prepare('SELECT id, tag, name FROM files WHERE owner = ?').bind(id)), person: p, log: await all(db.prepare('SELECT kind, body, who, locked, at FROM person_log WHERE person_id = ?' + (isCid(me) ? '' : ' AND locked = 0') + ' ORDER BY at DESC LIMIT 300').bind(id)), ...(isCid(me) ? { cases: cs, gangs: await all(db.prepare('SELECT g.id, g.name, m.rank, m.why FROM gang_members m JOIN gangs g ON g.id = m.gang WHERE m.person_id = ?').bind(id)) } : { interest: live.length > 0, contact: shown(me, (live.find((c) => c.lead) || {}).lead) || 'CID' }) };
   },
   async personNote(db, me, d, now) {
     const id = text(d.id, 60, 'Pick a profile.'), body = text(d.text, 2000, 'Type something first.'); if (!await db.prepare('SELECT 1 x FROM people WHERE id = ?').bind(id).first()) throw new Stop('That profile is not on file.', 404);
     await db.batch([db.prepare("INSERT INTO person_log VALUES (?,?,'Note',?,?,?,?)").bind(uid(), id, body, me.tag, isCid(me) && d.locked ? 1 : 0, now), db.prepare('UPDATE people SET updated_at = ? WHERE id = ?').bind(now, id)]); return {};
   }
 };
+Object.assign(api, work({ Stop, text, key, uid, postal, all, needCid, needSup, shown, crewOf, putPerson, putFile, putLog, plate, photo }));
 async function newNo(db, now) { const y = String(new Date(now).getUTCFullYear()).slice(2); for (let i = 0; i < 20; i++) { const no = 'CID-' + y + '-' + String(crypto.getRandomValues(new Uint32Array(1))[0] % 10000).padStart(4, '0'); if (!await db.prepare('SELECT 1 x FROM cases WHERE no = ?').bind(no).first()) return no; } throw new Stop('Could not make a case number. Try again.', 503); }
-const READS = new Set(['mapData', 'files', 'file', 'me', 'referMine', 'referInbox', 'cases', 'caseOpen', 'people', 'person', 'match']);
+const READS = new Set([...WORK_READS, 'mapData', 'files', 'file', 'me', 'referMine', 'referInbox', 'cases', 'caseOpen', 'people', 'person', 'match']);
 
 export async function run(env, me, d, now = Date.now()) {
   if (!Object.hasOwn(api, d.action)) throw new Stop('Unknown action.', 404); const read = READS.has(d.action);
   if (!read && me.readOnly) throw new Stop('Preview mode is read only.', 403);
   const out = await api[d.action](env.CID_DB, me, d, now);
-  if (!read) await env.CID_DB.prepare('INSERT INTO audit (who, action, target, at) VALUES (?,?,?,?)').bind(me.cs + ' ' + me.id, d.action, String(d.no || out.no || d.id || out.id || '').slice(0, 60), now).run();
+  if (!read && !WORK_QUIET.includes(d.action)) await env.CID_DB.prepare('INSERT INTO audit (who, action, target, at) VALUES (?,?,?,?)').bind(me.cs + ' ' + me.id, d.action, String(d.no || out.no || d.id || out.id || '').slice(0, 60), now).run();
   return { ok: true, ...out };
 }
 // Tables added since the first setup. The page makes them by itself, so nothing has to be pasted in.
@@ -244,7 +246,7 @@ export async function onRequestPost({ request, env }) {
     const o = request.headers.get('origin'); if (o && new URL(o).host !== new URL(request.url).host) throw new Stop('Not allowed.', 403);
     const d = await request.json().catch(() => null); if (!d || typeof d !== 'object') throw new Stop('Bad request.');
     const me = await whoIs(env, request, d.session);
-    if (!ready) { await env.CID_DB.batch([env.CID_DB.prepare('CREATE TABLE IF NOT EXISTS case_crew (no TEXT NOT NULL, officer_id TEXT NOT NULL, PRIMARY KEY (no, officer_id))'), env.CID_DB.prepare('CREATE INDEX IF NOT EXISTS case_crew_o ON case_crew (officer_id)'), ...FILE_TABLES.map((q) => env.CID_DB.prepare(q))]); ready = true; }
+    if (!ready) { await env.CID_DB.batch([env.CID_DB.prepare('CREATE TABLE IF NOT EXISTS case_crew (no TEXT NOT NULL, officer_id TEXT NOT NULL, PRIMARY KEY (no, officer_id))'), env.CID_DB.prepare('CREATE INDEX IF NOT EXISTS case_crew_o ON case_crew (officer_id)'), ...FILE_TABLES.concat(WORK_TABLES).map((q) => env.CID_DB.prepare(q))]); ready = true; }
     return json(await run(env, me, d));
   } catch (e) { if (e instanceof Stop) return json({ ok: false, error: e.message }, e.status); console.error(e); return json({ ok: false, error: 'Something went wrong. Nothing was lost, try again.' }, 500); }
 }
