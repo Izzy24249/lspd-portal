@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         LSPD MDT · Duty Portal sync
 // @namespace    https://lspdisthebest.net/
-// @version      1.9.3
+// @version      1.10.0
 // @description  Reads Data Link hours, shifts and reports for the LSPD MDT promotion board, and updates the Data Link roster after promotions are marked done in the MDT. Runs in your own logged-in browser; never sees your password.
 // @match        https://portal.vanitydesigns.cloud/portal/lspd*
 // @grant        GM_xmlhttpRequest
@@ -170,9 +170,12 @@
   }
   // Assign an officer (by Discord ID) to an open spot
   async function assignTo(d, job) {
-    const row = spotRow(d, job.to); if (!row) throw new Error(job.to + " isn't on the roster");
+    let row = spotRow(d, job.to); if (!row) throw new Error(job.to + " isn't on the roster");
     if (row.innerText.indexOf(job.discord) !== -1) return;                       // already there
-    if (!/\bAssign\b/.test(row.innerText)) throw new Error(job.to + " is already taken by someone else");
+    if (!/\bAssign\b/.test(row.innerText)) {                                      // taken — clear it only if a non-member is sitting in it
+      if (!(await clearStale(d, job.to))) throw new Error(job.to + " is already taken by someone else");
+      row = spotRow(d, job.to);
+    }
     step("pressing Assign on " + job.to); press(btnIn(row, /^Assign$/));
     const x = await waitFor(() => dialog(d), 6000); if (!x) throw new Error("the Assign window didn't open");
     const inp = x.querySelector("input"); if (!inp) { await escape(d); throw new Error("no search box in the Assign window"); }
@@ -200,6 +203,7 @@
   async function moveMain(d, job, row) {
     const here = spotRow(d, job.to);
     if (here && here.innerText.indexOf(job.discord) !== -1) return;              // already in the target spot
+    await clearStale(d, job.to);   // if a non-member is sitting in the target spot, free it so it shows as an open spot to move into
     const moveRe = /move\b.*\bto another spot|^move spot$/i;
     let mv = btnIn(row, moveRe);                                                 // direct button on the row (wrong-rank quick action)
     if (mv) { step("Move spot on " + rowCs(row)); press(mv); }
@@ -249,6 +253,18 @@
   }
   // ---------- Cadets roster check (owner, from the MDT): read the Cadets roster, then fix spots one at a time ----------
   const idIn = r => (((r.innerText || "").match(/\b\d{17,20}\b/) || [])[0]) || "";
+  // The MDT sends the current roster (Personnel + Onboarding Discord IDs) with each job batch.
+  // If a target spot is held by someone whose ID isn't on that roster, they've left — clear them so we can place the new person.
+  let ROSTER_IDS = null;
+  const knownMember = id => ROSTER_IDS ? ROSTER_IDS.has(String(id)) : true;   // no list → treat as a member (never clear on a guess)
+  async function clearStale(d, cs) {
+    const row = spotRow(d, cs); if (!row) return false;
+    if (/\bAssign\b/.test(row.innerText)) return true;                 // already open
+    const occ = idIn(row);
+    if (!occ || knownMember(occ)) return false;                       // real member (or unreadable ID) → leave it alone
+    step("clearing " + cs + " — " + occ + " isn't on the roster"); await menuPick(d, row, /Clear assignment/i); await confirmAny(d);
+    return await waitFor(() => { const r = spotRow(d, cs); return r && /\bAssign\b/.test(r.innerText); }, 15000);
+  }
   const holderOf = r => { const t = (r.innerText || "").replace(/\s+/g, " ").trim(), cs = rowCs(r); let w = t.slice(cs.length).trim(); if (w.indexOf(cs) === 0) w = w.slice(cs.length).trim(); return w.split(/ · | Last on duty| Active| On leave| Inactive|\b\d+ days?\b| Assign| (?:Police Officer|Probationary|Cadet|Recruit)\b/)[0].trim().slice(0, 80); };
   const stateOf = r => { const t = r.innerText || ""; return /\bon hold\b|\bheld\b|\breserved\b|\bhold\b/i.test(t) ? "hold" : idIn(r) ? "filled" : /\bAssign\b/.test(t) ? "open" : "other"; };
   async function menuItems(d, row) {
@@ -288,6 +304,7 @@
     }
     if (op.type === "move") {
       const row = spotRow(d, op.from); if (!row || idIn(row) !== op.discord) return op.name + " isn't in " + op.from + " any more, left alone";
+      await clearStale(d, cs);   // free the target spot if a non-member is sitting in it
       step("moving " + op.name + " " + op.from + " → " + cs); await moveTo(d, { to: cs, discord: op.discord }, row); return "moved " + op.from + " → " + cs;
     }
     if (op.type === "hold") { step("holding " + cs + " for " + (op.name || "")); return await holdSpot(d, cs, op.name); }
@@ -301,7 +318,10 @@
     // assign (falls back to a hold when the officer isn't in the Data Link at all)
     let row = spotRow(d, cs); if (!row) throw new Error(cs + " isn't on the Cadets roster");
     if (idIn(row) === op.discord) return "already in " + cs;
-    if (idIn(row)) throw new Error(cs + " has someone else in it now; check again first");
+    if (idIn(row)) {   // taken — clear it only if a non-member is sitting in it
+      if (!(await clearStale(d, cs))) throw new Error(cs + " has someone else in it now; check again first");
+      row = spotRow(d, cs);
+    }
     if (!btnIn(row, /^Assign$/)) {   // held: release it first
       step("releasing the hold on " + cs); await menuPick(d, row, /release|remove hold|clear hold|unhold|clear assignment|cancel hold/i); await confirmAny(d);
       row = await waitFor(() => { const r = spotRow(d, cs); return r && btnIn(r, /^Assign$/) ? r : null; }, 12000); if (!row) throw new Error("couldn't release the hold on " + cs);
@@ -336,7 +356,8 @@
   async function runJobs() {
     const key = get("key", ""); if (!key || RUNNING || get("paused", false)) return;
     const lk = get("lock", null); if (lk && lk.tab !== TAB && Date.now() - lk.at < 3 * 60e3) return;
-    const r = await send({ action: "dpJobs", key: key, v: 190 }); if (!r || !r.ok || !(r.jobs || []).length) return;
+    const r = await send({ action: "dpJobs", key: key, v: 200 }); if (!r || !r.ok || !(r.jobs || []).length) return;
+    if (Array.isArray(r.rosterIds)) ROSTER_IDS = new Set(r.rosterIds.map(String));   // current members, to spot ghosts holding a spot
     RUNNING = true; set("lock", { tab: TAB, at: Date.now() }); const beat = setInterval(() => set("lock", { tab: TAB, at: Date.now() }), 30e3);
     try {
       for (const job of r.jobs) {

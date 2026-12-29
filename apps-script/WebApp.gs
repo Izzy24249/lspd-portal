@@ -21,7 +21,7 @@
  */
 
 // Bump when the website needs something new from this file. admin.html warns if this is behind.
-const BACKEND_VERSION = 207;
+const BACKEND_VERSION = 208;
 
 const PROPS_ = PropertiesService.getScriptProperties();
 const CONFIG_SHEET_ = "Portal Config";
@@ -6738,7 +6738,12 @@ function dpJobsApi_(d) {
     const todo = J.filter(j => j.st === "queued" && (cdOk || !/^cd/.test(j.kind || "")) && (idOk || j.kind !== "idscan") && !(j.op && j.op.type === "release" && Number(d.v || 0) < 180)).sort((a, b) => (a.at || 0) - (b.at || 0)).slice(0, 8);
     if (todo.length) { todo.forEach(j => { j.st = "working"; j.at = now; j.step = "picked up by the add-on"; j.tries = (j.tries || 0) + 1; }); changed = true; }
     if (changed) withLock_(() => { const cur = dpJobsAll_(); J.forEach(j => { const i = cur.findIndex(x => x.id === j.id); if (i !== -1) cur[i] = j; }); dpJobsPut_(cur); return { ok: true }; });
-    return { ok: true, jobs: todo.map(j => ({ id: j.id, kind: j.kind, discord: j.discord, name: j.name, from: j.from, to: j.to, op: j.op || null })) };
+    const out = { ok: true, jobs: todo.map(j => ({ id: j.id, kind: j.kind, discord: j.discord, name: j.name, from: j.from, to: j.to, op: j.op || null })) };
+    // current members (Personnel + Onboarding rosters) so the add-on can tell a real member from a ghost occupying a spot
+    if (todo.some(j => j.kind === "move" || j.kind === "assign" || j.kind === "cdop")) {
+      try { out.rosterIds = Array.from(new Set(promoPeople_().map(x => str_(x.id)).filter(id => /^\d{15,20}$/.test(id)))); } catch (e) {}
+    }
+    return out;
   }
   return withLock_(() => { const J = dpJobsAll_(), j = J.find(x => x.id === str_(d.id)); if (!j) return { ok: true };
     if (d.st === "working") { if (j.st === "working") { j.step = clip_(str_(d.msg), 160); j.at = Date.now(); dpJobsPut_(J); } return { ok: true }; }   // progress: which step it's on (also keeps the job from timing out)
