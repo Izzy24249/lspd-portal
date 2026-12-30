@@ -21,7 +21,7 @@
  */
 
 // Bump when the website needs something new from this file. admin.html warns if this is behind.
-const BACKEND_VERSION = 209;
+const BACKEND_VERSION = 210;
 
 const PROPS_ = PropertiesService.getScriptProperties();
 const CONFIG_SHEET_ = "Portal Config";
@@ -1014,11 +1014,13 @@ function handleSubmit_(d) {
   const LIMIT = 5900;
   const sizeOf = e => (e.title || "").length + (e.description || "").length + ((e.footer && e.footer.text) || "").length + (e.fields || []).reduce((n, f) => n + f.name.length + f.value.length, 0);
   const total = list => list.reduce((n, e) => n + sizeOf(e), 0);
+  const logStyle = form.discordStyle === "log" || (!form.discordStyle && form.textStyle === "standard");
   if (linkLines.length) followTexts.push({ title: "ATTACHED LINKS", text: linkLines.join("\n\n"), icon: "🔗" });
   const textCards = followTexts.map(t => ({ title: clip_((t.icon || "📝") + " " + t.title, 256), description: t.text, color: embedColor }));
   const allCards = embeds.concat(textCards);
   const messages = [];
-  if (allCards.length <= 10 && total(allCards) <= LIMIT && textCards.every(c => c.description.length <= 4096)) {
+  if (logStyle) messages.push(...logMessages_(form, values, checklists, repeaters, title, embedColor, extras));
+  else if (allCards.length <= 10 && total(allCards) <= LIMIT && textCards.every(c => c.description.length <= 4096)) {
     messages.push(allCards);                                   // everything fits: a single post
   } else {
     // group the report cards into as few posts as possible
@@ -1858,6 +1860,83 @@ function promoView_(admin, pid) {
 //   📘 HEADING            **Label:** value   (fields under a heading text block)
 //   📘 CHECKLIST          ✅ `item` / ❌ `item`
 //   📝 Notes              > text
+// "Text report" Discord layout: one code block per card with [ SECTION ] headings, a rule and lined-up answers.
+// Boxes left blank are skipped. Links can't be clicked inside a code block, so they're listed under it.
+function logSections_(form, values, checklists, repeaters) {
+  const S = form.std || {}, secs = [], links = [];
+  const sec = t => { let s = secs.find(x => x.title === t); if (!s) { s = { title: t, rows: [], items: [], text: "" }; secs.push(s); } return s; };
+  const clean = t => String(t).replace(/```/g, "'''").replace(/\r/g, "");
+  const noId = v => v.split(";").map(x => x.replace(/\s*\(\d{15,21}\)\s*$/, "").trim()).filter(Boolean).join(", ");
+  const url = (label, v) => clean(v).replace(/https?:\/\/[^\s<>]+/gi, u => { links.push({ label: label, url: u }); return "link below"; });
+  const lab = f => String(f.label || f.id).replace(/[:：]\s*$/, "").trim();
+  const START = "REPORT INFORMATION";
+  let head = START, cur = START;
+  (form.blocks || []).forEach(b => {
+    if (b.type === "text" && b.style === "heading") { head = cur = str_(b.text).toUpperCase(); return; }
+    if (b.type === "fields" || b.type === "strip") {
+      (b.fields || []).forEach(f => {
+        if (f.type === "static") return;
+        let v = str_(values[f.id]), L = lab(f);
+        if (!v && f.id === S.units) v = "None";
+        if (!v || ((S.onlyYes || []).indexOf(f.id) !== -1 && v !== "Yes")) return;
+        const party = /^PARTY (\d)$/.exec(cur); if (party) L = L.replace(new RegExp("^P" + party[1] + "\\s+"), "");
+        if (f.type === "officer" || f.type === "officers") v = noId(v);
+        sec(cur).rows.push([L, url((party ? "Party " + party[1] + " " : "") + L, v).replace(/\s*\n\s*/g, " ")]);
+      });
+      return;
+    }
+    const T = str_(b.title).toUpperCase();
+    if (b.type === "checklist") {
+      const st = checklists[b.id] || {}, on = (b.items || []).filter(it => st[it.topic] === true).map(it => it.topic);
+      if (on.length) sec(T).items.push(...on.map(x => clean(x)));
+    } else if (b.type === "repeater") {
+      const cols = b.columns || [], tot = b.totals && b.totals.on ? b.totals : null;
+      const rows = (repeaters[b.id] || []).filter(r => cols.some(c => ((c.type !== "select" && c.type !== "link") || c.blank) && str_(r[c.id]) && !(tot && c.id === tot.countCol)));
+      let mo = 0, fine = 0;
+      rows.forEach(r => {
+        if (tot) {
+          const raw = str_(r[tot.col]), n = Math.max(1, parseInt(r[tot.countCol], 10) || 1), x = sentence_(raw, n), m = /^(.*?)\s*\((Felony|Misdemeanor|Infraction)[^)]*\)\s*$/i.exec(raw);
+          mo += x.months; fine += x.fine;
+          const bits = [m ? m[2] : "", x.months ? x.months + " months" : "", x.fine ? "$" + x.fine.toLocaleString("en-US") : ""].filter(Boolean).join(" · ");
+          const rest = cols.filter(c => c.id !== tot.col && c.id !== tot.countCol).map(c => str_(r[c.id])).filter(Boolean).join(" · ");
+          sec(T).items.push(clean((m ? m[1] : raw) + " (x" + n + ")" + (bits ? " - " + bits : "") + (rest ? " · " + rest : "")));
+        } else {
+          const vals = cols.map(c => ({ c: c, v: str_(r[c.id]) })).filter(x => x.v), first = vals[0] ? vals[0].v : "";
+          sec(T).items.push(vals.map((x, i) => { const v = url(/^https?:/i.test(first) ? titleWord_(b.title) : first, x.c.type === "officer" ? noId(x.v) : x.v); return i === 0 || v === "link below" ? v : lab(x.c) + ": " + v; }).join(" - "));
+        }
+      });
+      if (tot && rows.length > 1 && (mo || fine)) sec(T).items.push("Total: " + [mo ? mo + " months" : "", fine ? "$" + fine.toLocaleString("en-US") : ""].filter(Boolean).join(" · "));
+    } else if (b.type === "longtext") {
+      const v = str_(values[b.id]).substring(0, b.maxLength || 8000);
+      if (v) sec(T).text = url(titleWord_(b.title || "Notes"), v);
+      if (head === START || !/scene|fault|force|footage|arrest|charges/i.test(head)) cur = "OUTCOME";   // boxes that follow a write-up (action taken, fine, arrest made…)
+    }
+  });
+  return { secs: secs.filter(s => s.rows.length || s.items.length || s.text), links: links };
+}
+function logMessages_(form, values, checklists, repeaters, title, color, extras) {
+  const r = logSections_(form, values, checklists, repeaters), RULE = "-".repeat(56), MAX = 3900;
+  const parts = [];
+  r.secs.forEach(s => {
+    // line the answers up; one very long question doesn't push all the others across
+    const w = Math.max.apply(null, [0].concat(s.rows.map(x => x[0].length).filter(n => n <= 30))) + 2;
+    const lines = s.rows.map(x => (x[0] + ":").padEnd(w) + (x[0].length + 1 >= w ? " " : "") + x[1]).concat(s.items.map(x => "  • " + x)), body = lines.concat(s.text ? [s.text] : []).join("\n");
+    chunk_(body, MAX - 200).forEach((p, i) => parts.push("[ " + s.title + (i ? " (CONTINUED)" : "") + " ]\n" + RULE + "\n" + p));
+  });
+  const cards = []; let cur = "";
+  parts.forEach(p => { if (cur && cur.length + p.length + 2 > MAX) { cards.push(cur); cur = ""; } cur += (cur ? "\n\n" : "") + p; });
+  if (cur) cards.push(cur);
+  const embeds = cards.map(c => ({ description: "```\n" + c + "\n```", color: color }));
+  if (r.links.length) chunk_(r.links.map(l => "**" + clip_(l.label, 80) + "**\n" + l.url).join("\n"), 3900).forEach((p, i) => embeds.push(Object.assign({ description: p, color: color }, i ? {} : { title: "🔗 Links" })));
+  if (!embeds.length) embeds.push({ description: "—", color: color });
+  embeds[0].title = title; if (extras.thumbnail) embeds[0].thumbnail = extras.thumbnail;
+  const last = embeds[embeds.length - 1]; last.footer = extras.footer; if (extras.timestamp) last.timestamp = extras.timestamp;
+  const out = []; let msg = [], size = 0;                                          // Discord: about 6000 characters per post
+  embeds.forEach(e => { const n = e.description.length + (e.title || "").length + ((e.footer && e.footer.text) || "").length; if (msg.length && size + n > 5800) { out.push(msg); msg = []; size = 0; } msg.push(e); size += n; });
+  out.push(msg);
+  return out;
+}
+
 function classicFields_(form, values, checklists, repFields) {
   const out = [], follow = [], header = [], status = [];
   const isHeading = b => b.type === "text" && (b.style === "heading" || (str_(b.text).length < 60 && str_(b.text) === str_(b.text).toUpperCase() && /[A-Z]/.test(str_(b.text))));
@@ -5038,23 +5117,45 @@ function picPrep_(fields, values, d, editing) {
   return { pics: pics };
 }
 function postPics_(url, threadId, pics, color, note) {   // returns a warning, or "" when they posted
-  const body = { embeds: pics.map((p, i) => ({ title: clip_("📸 " + p.label + (p.many ? " " + p.n : ""), 256), color: color, image: { url: "attachment://picture-" + (i + 1) + ".jpg" } })), allowed_mentions: { parse: [] } };
-  if (note) body.content = clip_(note, 1000);
-  let r = { ok: false, error: "" };
-  for (let i = 0; i < 2 && !r.ok; i++) {
-    Utilities.sleep(i ? 1500 : 350);
-    try { r = discordPost_(url, body, threadId, pics.map(p => p.blob)); } catch (e) { r = { ok: false, error: errMsg_(e) }; }
-  }
-  return r.ok ? "" : "the report posted, but its pictures didn't. Add them as a reply in Discord. (" + clip_(r.error, 160) + ")";
+  const groups = []; let g = [], size = 0;                 // a few at a time, so one post never gets too big
+  pics.forEach(p => { const n = p.blob.getBytes().length; if (g.length && (g.length >= 4 || size + n > 3500000)) { groups.push(g); g = []; size = 0; } g.push(p); size += n; });
+  if (g.length) groups.push(g);
+  let lost = 0, why = "";
+  groups.forEach((list, gi) => {
+    const name = p => "📸 " + p.label + (p.many ? " " + p.n : ""), files = list.map(p => p.blob), text = gi === 0 && note ? clip_(note, 1000) : "";
+    const send = body => { Utilities.sleep(400); try { return discordPost_(url, Object.assign({ allowed_mentions: { parse: [] } }, body), threadId, files); } catch (e) { return { ok: false, error: errMsg_(e) }; } };
+    const cards = { embeds: list.map(p => ({ title: clip_(name(p), 256), color: color, image: { url: "attachment://" + p.blob.getName() } })) }; if (text) cards.content = text;
+    let r = send(cards);
+    if (!r.ok) { Utilities.sleep(1200); r = send(cards); }
+    // Discord's answer shows what it kept: every card has to have come back with a real picture address
+    if (r.ok && r.body && (r.body.embeds || []).filter(e => e.image && /^https?:/.test(str_(e.image.url))).length === list.length) return;
+    if (r.ok && r.body && r.body.id) { try { UrlFetchApp.fetch(url.split("?")[0] + "/messages/" + r.body.id + (threadId ? "?thread_id=" + threadId : ""), { method: "delete", muteHttpExceptions: true }); } catch (e) {} }   // take the empty cards back down
+    r = send({ content: clip_((text ? text + "\n" : "") + list.map(name).join(" · "), 1900) });                      // second way: as plain attachments
+    if (r.ok && r.body && (r.body.attachments || []).length >= list.length) return;
+    lost += list.length; why = r.ok ? "Discord took the post but not the picture" : r.error;
+  });
+  return lost ? "the report posted, but " + (lost === 1 ? "a picture" : lost + " pictures") + " didn't. Add " + (lost === 1 ? "it" : "them") + " as a reply in Discord. (" + clip_(why, 160) + ")" : "";
 }
 
+// The upload is put together by hand: Apps Script's own version of it reached Discord without the pictures.
+function multipart_(payload, files) {
+  const B = "----LSPD" + Utilities.getUuid().replace(/-/g, ""), NL = "\r\n", parts = [];
+  const text = s => Utilities.newBlob(s).getBytes();
+  const body = Object.assign({}, payload, { attachments: files.map((f, i) => ({ id: i, filename: f.getName() })) });
+  parts.push(text("--" + B + NL + 'Content-Disposition: form-data; name="payload_json"' + NL + "Content-Type: application/json" + NL + NL + JSON.stringify(body) + NL));
+  files.forEach((f, i) => {
+    parts.push(text("--" + B + NL + 'Content-Disposition: form-data; name="files[' + i + ']"; filename="' + f.getName() + '"' + NL + "Content-Type: " + f.getContentType() + NL + NL), f.getBytes(), text(NL));
+  });
+  parts.push(text("--" + B + "--" + NL));
+  const bytes = []; parts.forEach(p => { for (let i = 0; i < p.length; i++) bytes.push(p[i]); });
+  return { contentType: "multipart/form-data; boundary=" + B, bytes: bytes };
+}
 function discordPost_(webhookUrl, payload, threadId, file) {
   let url = webhookUrl + (webhookUrl.indexOf("?") !== -1 ? "&" : "?") + "wait=true";
   if (threadId) url += "&thread_id=" + threadId;
   const opts = { method: "post", muteHttpExceptions: true };
   if (file) {
-    opts.payload = { payload_json: JSON.stringify(payload) }; // multipart: message + attachment(s) in one post
-    [].concat(file).forEach((x, i) => { opts.payload["files[" + i + "]"] = x; });
+    const mp = multipart_(payload, [].concat(file)); opts.contentType = mp.contentType; opts.payload = mp.bytes;   // message + attachment(s) in one post
   } else {
     opts.contentType = "application/json";
     opts.payload = JSON.stringify(payload);
@@ -5882,7 +5983,7 @@ function validateConfig_(c) {
     f.minLevel = ["officer", "fto", "leader", "command", "admin"].indexOf(str_(f.minLevel)) === -1 ? "" : str_(f.minLevel);
     f.accessTabs = (Array.isArray(f.accessTabs) ? f.accessTabs : []).filter(t => t && t.id !== "" && t.id != null && !isNaN(Number(t.id))).slice(0, 12).map(t => ({ id: Number(t.id), name: clip_(str_(t.name), 100) }));   // only officers on these roster tabs (divisions) can file it   // who can file it (blank = everyone, trainees included)
     f.section = clip_(str_(f.section), 40);
-    f.discordStyle = f.discordStyle === "classic" || f.discordStyle === "record" ? f.discordStyle : "";
+    f.discordStyle = ["classic", "record", "log", "grid"].indexOf(f.discordStyle) !== -1 ? f.discordStyle : "";
     f.discordEmoji = !!f.discordEmoji;
     f.cidApp = !!f.cidApp;
     f.forumTagOptions = (Array.isArray(f.forumTagOptions) ? f.forumTagOptions : []).filter(t => t && /^\d{15,21}$/.test(str_(t.id)) && str_(t.label)).slice(0, 25).map(t => ({ id: str_(t.id), label: clip_(str_(t.label), 40) }));
