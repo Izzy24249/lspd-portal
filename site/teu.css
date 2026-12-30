@@ -151,10 +151,8 @@ body.teuv::before,body.teuv::after,.teuv .lightbar,.teuv .hud-grid-bg,.teuv .div
 .teuv .tlamp{display:none}
 .teuv.teuv .rb-head,.teuv.teuv .tsign,.teuv.teuv .tsg{position:relative}
 .teuv.teuv .tsign,.teuv.teuv .tsg{box-shadow:inset 0 0 0 2px #00693c,0 6px 14px rgba(0,0,0,.35);border:4px solid #fff;outline:3px solid #00693c;--g:rgba(214,255,205,.95),rgba(84,240,128,.6) 26%,rgba(30,170,84,.35) 52%,transparent 76%}
-.teuv.teuv .tsign .tlamp{display:block;position:absolute;top:calc(100% + 5px);width:44px;height:26px;transform:translateX(-50%);filter:drop-shadow(0 -4px 7px rgba(150,255,170,.85))}
 .teuv.teuv .tsign{background:radial-gradient(130px 84px at 17% 106%,var(--g)),radial-gradient(130px 84px at 50% 106%,var(--g)),radial-gradient(130px 84px at 83% 106%,var(--g)),#00693c}
 @media(min-width:1301px){
-.teuv.teuv .tsg .tlamp{display:block;position:absolute;top:calc(100% + 5px);width:36px;height:21px;transform:translateX(-50%);filter:drop-shadow(0 -3px 6px rgba(150,255,170,.8))}
 .teuv.teuv .tsg{background:radial-gradient(90px 56px at 27% 106%,var(--g)),radial-gradient(90px 56px at 73% 106%,var(--g)),#00693c}
 }
 @media(max-width:1300px){
@@ -237,8 +235,6 @@ body.teuv::before,body.teuv::after,.teuv .lightbar,.teuv .hud-grid-bg,.teuv .div
 .teuv.teuv .tsign::before{opacity:var(--n);background:radial-gradient(130px 84px at 17% 106%,var(--g)),radial-gradient(130px 84px at 50% 106%,var(--g)),radial-gradient(130px 84px at 83% 106%,var(--g))}
 .teuv.teuv .tsg::before{opacity:var(--n);background:none}
 .teuv.teuv .tsign::after,.teuv.teuv .tsg::after{opacity:calc(1 - var(--n));background:radial-gradient(60% 130% at var(--sun) -12%,rgba(255,250,214,.62),rgba(255,244,190,.18) 48%,transparent 74%),linear-gradient(112deg,transparent calc(var(--sun) - 9%),rgba(255,255,255,.2) calc(var(--sun) - 8%) calc(var(--sun) - 2%),transparent calc(var(--sun) - 1%) calc(var(--sun) + 2%),rgba(255,255,255,.13) calc(var(--sun) + 3%) calc(var(--sun) + 5%),transparent calc(var(--sun) + 6%))}
-.teuv.teuv .tlamp path:nth-child(2){fill:color-mix(in srgb,#f4ffe9 calc(var(--n)*100%),#8e9996)}
-.teuv.teuv .tsign .tlamp,.teuv.teuv .tsg .tlamp{filter:drop-shadow(0 -4px 7px rgba(150,255,170,calc(.85*var(--n))))}
 @media(min-width:1301px){
 .teuv.teuv .tsg::before{background:radial-gradient(90px 56px at 27% 106%,var(--g)),radial-gradient(90px 56px at 73% 106%,var(--g))}
 .teuv.teuv .rb-head{margin-bottom:104px}
@@ -248,11 +244,6 @@ body.teuv::before,body.teuv::after,.teuv .lightbar,.teuv .hud-grid-bg,.teuv .div
 .teuv{--rt:#0b4a94;--rtd:#052a58}
 .teuv .hud-tabs button:not(.on){background:var(--rt);color:#fff}
 .teuv .hud-tabs button:not(.on) svg .dp{stroke:var(--rtd)}
-.teuv.teuv .tsign .tlamp,.teuv.teuv .tsg .tlamp{width:76px;height:46px;top:calc(100% - 1px);background:center/76px 46px no-repeat;z-index:2;filter:drop-shadow(0 -3px 7px rgba(170,255,185,calc(.7*var(--n))))}
-.teuv.teuv .tsg .tlamp{width:62px;height:37px;background-size:62px 37px}
-.teuv.teuv .tlamp{background-image:url(img/teu/lamp-day.webp)!important}
-.teuv.teuv .tlamp::before,.teuv.teuv .tlamp::after{content:""!important;display:block;position:absolute;inset:0!important;width:auto;height:auto!important;border:0;border-radius:0;box-shadow:none;filter:none;clip-path:none;background:inherit;background-image:url(img/teu/lamp-dusk.webp)!important;opacity:var(--dusk)}
-.teuv.teuv .tlamp::after{background-image:url(img/teu/lamp-night.webp)!important;opacity:var(--night)}
 @media(min-width:1301px){
 .teuv.teuv .rb-head::before{display:none!important}
 .teuv.teuv .rb-head{margin-bottom:calc(min(190px,(100vw - 104px)*.1361) - 52px)}
@@ -270,7 +261,6 @@ body.teuv::before,body.teuv::after,.teuv .lightbar,.teuv .hud-grid-bg,.teuv .div
 .teuv.teuv .tsign::before{opacity:calc(.82*var(--n))}
 .teuv.teuv .tsign>img,.teuv.teuv .tsign>h1,.teuv.teuv .tsg>:not(.tlamp):not(.tgr){position:relative;z-index:3}
 @media(max-width:1300px){
-.teuv.teuv .tsign .tlamp{width:54px;height:32px;background-size:54px 32px}
 }
 @media(min-width:2561px){
 .teuv .fwyv i{left:calc(50% - 1280px);right:auto;width:2560px;-webkit-mask:linear-gradient(90deg,transparent,#000 260px calc(100% - 260px),transparent);mask:linear-gradient(90deg,transparent,#000 260px calc(100% - 260px),transparent)}
@@ -290,3 +280,9 @@ body.teuv::before,body.teuv::after,.teuv .lightbar,.teuv .hud-grid-bg,.teuv .div
 .fp-prev .rs ul{margin:4px 0 0;padding:0 10px 0 28px;list-style:disc}.fp-prev .rs li{padding:2px 0;overflow-wrap:anywhere}
 .fp-prev .rs p{margin:6px 10px 0;white-space:pre-wrap;overflow-wrap:anywhere}
 .fp-prev .rs mark{border-radius:3px;padding:0 5px}
+/* sign lights: short steel arms that come out from under the sign's bottom edge, with the fixture tucked close to it */
+.teuv .tlamp{display:block;position:absolute;top:calc(100% + 6px);width:58px;height:24px;transform:translateX(-50%);z-index:0;background:url(img/teu/light-off.svg) center/100% 100% no-repeat;filter:drop-shadow(0 2px 2px rgba(0,0,0,.45))}
+.teuv .tlamp::before{content:"";position:absolute;inset:0;background:url(img/teu/light-on.svg) center/100% 100% no-repeat;opacity:var(--n)}
+.teuv .tlamp::after{content:"";position:absolute;left:4px;right:4px;top:-6px;height:20px;background:radial-gradient(closest-side,rgba(214,255,205,.85),transparent);opacity:var(--n);pointer-events:none}
+.teuv .tsg .tlamp{width:46px;height:19px}
+@media(max-width:1300px){.teuv .tsg .tlamp{display:none}.teuv .tsign .tlamp{width:48px;height:20px}}
