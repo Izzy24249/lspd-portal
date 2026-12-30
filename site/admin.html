@@ -2079,14 +2079,71 @@ function extrasSec() {
       h("div", { class: "g2" }, field("Digest webhook link", hook), h("label", { style: "display:flex;gap:8px;align-items:flex-end" }, dOn, h("span", { text: "Post the digest every Monday" }))),
       h("div", { style: "display:flex;gap:8px;flex-wrap:wrap" }, h("button", { class: "btn primary sm", onclick: () => save({ digestHook: hook.value.trim(), digestOn: dOn.checked }, "Digest settings saved.") }, "Save digest"),
         h("button", { class: "btn ghost sm", onclick: async () => { try { await api("digestTest", {}); toast("Test digest posted.", "ok"); } catch (e) { toast(e.message, "bad"); } } }, "Send a test now")),
-      h("h3", { text: "Discord DMs to officers", style: "margin-top:10px" }),
-      h("p", { class: "help", text: "Built but OFF. When switched on (with a bot token from your server's bot owner), officers get a private Discord message when their report is graded or returned, when they receive kudos or an award, and FTOs when someone signs up for their training. Only turn this on once the bot owner says yes." }),
-      h("div", { class: "help", text: "Status: " + (st.dm.on && st.dm.hasToken ? "ON ✓" : st.dm.hasToken ? "token saved, switched off" : "off (no bot token)") }),
-      h("div", { class: "g2" }, field("Bot token", tok), h("label", { style: "display:flex;gap:8px;align-items:flex-end" }, mOn, h("span", { text: "Send DMs" }))),
-      h("div", { style: "display:flex;gap:8px;flex-wrap:wrap" }, h("button", { class: "btn primary sm", onclick: () => save({ botToken: tok.value.trim(), dmOn: mOn.checked }, "DM settings saved.") }, "Save DMs"),
-        st.dm.hasToken ? h("button", { class: "btn danger sm", onclick: () => { if (confirm("Remove the bot token? DMs stop.")) save({ clearBot: true }, "Bot token removed."); } }, "Remove token") : null));
+      h("h3", { text: "MDT Discord bot", style: "margin-top:10px" }),
+      h("p", { class: "help", text: "One bot token runs every Discord feature of the MDT: officer DMs, the tags on Division Command report posts, and later the punishment system and Discord commands. It's stored in Apps Script only, never on the website, GitHub or in chat. Get it from the bot's owner." }),
+      h("div", { class: "help", text: "Token: " + (st.dm.hasToken ? "saved ✓" : "not saved") }),
+      h("div", { class: "g2" }, field("Bot token", tok), h("div", {})),
+      h("h4", { text: "Officer DMs", style: "margin:4px 0 0" }),
+h("p", { class: "help", text: "Off until you tick it. When switched on (with a bot token from your server's bot owner), officers get a private Discord message when their report is graded or returned, when they receive kudos or an award, and FTOs when someone signs up for their training. Only turn this on once the bot owner says yes." }),
+      h("div", { class: "help", text: "DMs: " + (st.dm.on && st.dm.hasToken ? "ON ✓" : st.dm.hasToken ? "off" : "off (no bot token)") }),
+      h("label", { style: "display:flex;gap:8px;align-items:center" }, mOn, h("span", { text: "Send DMs to officers" })),
+      h("div", { style: "display:flex;gap:8px;flex-wrap:wrap" }, h("button", { class: "btn primary sm", onclick: () => save({ botToken: tok.value.trim(), dmOn: mOn.checked }, "Bot settings saved.") }, "Save bot settings"),
+        st.dm.hasToken ? h("button", { class: "btn danger sm", onclick: () => { if (confirm("Remove the bot token? DMs and every other Discord feature of the MDT stop.")) save({ clearBot: true }, "Bot token removed."); } }, "Remove token") : null),
+      botCmdSec(st.dm.hasToken));
   }).catch(e => { sec.innerHTML = ""; sec.append(h("div", { class: "help", text: BACKEND_HAVE < 73 ? "Paste WebApp.gs version 73+ to set up the weekly digest and DMs." : e.message })); });
   return sec;
+}
+
+/* ---------------- MDT DISCORD BOT: every slash command it has (owner) ---------------- */
+// the commands from LSPD Utility, shown when Discord can't be reached (the live list replaces it)
+const BOT_CMDS_SEEN = [
+  ["about", "Display bot statistics"], ["add", "Add a member to this ticket."], ["applications panel", "Send the persistent applications panel."],
+  ["db_health", "Check the punishment evidence CDN health endpoint."], ["loa history", "View a member's LOA history"], ["loa setup", "Post the LOA request panel in this channel"],
+  ["ping", "Get the bots ping."], ["poll", "Create a persistent poll"], ["punishment all-records", "View every punishment record"],
+  ["punishment blacklist", "Insert a blacklist punishment by user ID"], ["punishment clear", "Clear a user's entire punishment record"],
+  ["punishment inactive", "Mass inactive punishments by user IDs"], ["punishment issue", "Issue a punishment to a member"],
+  ["punishment record", "View a member's punishment history"], ["punishment update", "Update an existing punishment case"],
+  ["ra clear", "⚠️ Delete ALL stored RA data (admin only)"], ["ra panel", "Post the RA request panel"], ["ra pull_logs", "Pull all FTO ride-along data"],
+  ["remove", "Remove a member from this channel."], ["rename", "Rename the channel this command is used in."], ["resign", "Submit your resignation notice."],
+  ["role connect", "If a member has one role, automatically give them another."], ["role join", "Add or remove a role given to every member on join."],
+  ["role manage", "Assign or remove a role from a member."], ["role persist", "Give a member this role again when they rejoin."],
+  ["rosterpanel", "Send the LSPD Roster Request panel."], ["servers", "List servers the bot is in and optionally leave one."],
+  ["stickedmessages remove", "Remove the sticked message from a channel."], ["stickedmessages set", "Set the sticked message for a channel."],
+  ["stickedmessages show", "Show the sticked message configured for a channel."], ["temprole", "Manage temporary roles."],
+  ["ticket panel", "Send ticket panel"], ["untimeout", "Remove timeout (communication disabled) from a member."], ["votes", "View who voted for what in a poll"]
+].map(x => ({ name: x[0], desc: x[1], opts: "" }));
+const BOT_GROUPS = [["punishment", "Punishments"], ["loa", "Leave of absence"], ["resign", "Leave of absence"], ["ra", "Ride-alongs (FTO)"], ["role", "Roles"], ["temprole", "Roles"], ["untimeout", "Roles"],
+  ["ticket", "Tickets & channels"], ["add", "Tickets & channels"], ["remove", "Tickets & channels"], ["rename", "Tickets & channels"], ["applications", "Panels"], ["rosterpanel", "Panels"],
+  ["poll", "Polls"], ["votes", "Polls"], ["stickedmessages", "Sticky messages"]];
+function botCmdSec(hasToken) {
+  const box = h("div", { style: "display:grid;gap:10px;margin-top:10px" });
+  const draw = (info, err) => {
+    box.innerHTML = "";
+    const live = info && info.live, list = live ? info.commands : BOT_CMDS_SEEN, q = box._q || "";
+    const shown = list.filter(c => !q || (c.name + " " + c.desc).toLowerCase().includes(q.toLowerCase()));
+    const grp = c => { const f = c.name.split(" ")[0]; const g = BOT_GROUPS.find(x => x[0] === f); return g ? g[1] : "Utility"; };
+    const groups = {}; shown.forEach(c => (groups[grp(c)] = groups[grp(c)] || []).push(c));
+    const order = ["Punishments", "Leave of absence", "Ride-alongs (FTO)", "Roles", "Tickets & channels", "Panels", "Polls", "Sticky messages", "Utility"];
+    const search = h("input", { type: "search", placeholder: "Search commands…", value: q, style: "max-width:280px;background:rgba(0,0,0,.25);color:inherit;border:1px solid var(--line,rgba(255,255,255,.15));padding:7px 10px;border-radius:8px" });
+    search.oninput = () => { box._q = search.value; const pos = search.selectionStart; draw(info, err); const n = box.querySelector("input[type=search]"); n.focus(); n.setSelectionRange(pos, pos); };
+    box.append(h("h4", { text: "Bot commands (" + list.length + ")", style: "margin:4px 0 0" }),
+      h("div", { style: "display:flex;gap:10px;align-items:center;flex-wrap:wrap" },
+        info && info.bot ? h("div", { style: "display:flex;gap:8px;align-items:center" }, info.bot.avatar ? h("img", { src: info.bot.avatar, alt: "", style: "width:28px;height:28px;border-radius:50%" }) : null,
+          h("b", { text: info.bot.name }), h("span", { class: "help", text: info.bot.inServer === false ? "· not in the LSPD server" : info.bot.inServer ? "· in the LSPD server ✓" : "" })) : null,
+        search, hasToken ? h("button", { class: "btn ghost sm", onclick: () => load(true) }, "Refresh from Discord") : null),
+      h("div", { class: "help", text: err ? err + " Showing the commands from the LSPD Utility screenshots." : live ? "Live from Discord · " + new Date(info.at).toLocaleString() : hasToken ? "Loading from Discord…" : "No bot token saved yet: these are the LSPD Utility commands from the screenshots." }));
+    order.filter(g => groups[g]).forEach(g => {
+      box.append(h("div", { style: "border:1px solid var(--line,rgba(255,255,255,.12));border-radius:10px;overflow:hidden" },
+        h("div", { style: "padding:7px 12px;font-weight:700;letter-spacing:.04em;background:rgba(255,255,255,.04)", text: g + " · " + groups[g].length }),
+        ...groups[g].map(c => h("div", { style: "display:grid;grid-template-columns:minmax(150px,240px) 1fr;gap:12px;padding:8px 12px;border-top:1px solid var(--line,rgba(255,255,255,.08))" },
+          h("code", { style: "font-size:13px;white-space:normal", text: "/" + c.name + (c.opts ? " " + c.opts : "") }), h("span", { class: "help", style: "margin:0", text: c.desc || "—" })))));
+    });
+    if (!shown.length) box.append(h("div", { class: "help", text: "No command matches." }));
+  };
+  const load = fresh => { draw(box._info, ""); api("botInfo", { fresh: !!fresh }).then(r => { box._info = r; draw(r, r.error || (r.live === false ? "Discord didn't list any commands." : "")); })
+    .catch(e => draw(null, BACKEND_HAVE < 214 ? "Paste WebApp.gs version 214+ to load the live list." : e.message)); };
+  if (hasToken) load(false); else draw(null, "");
+  return box;
 }
 
 /* ---------------- CHIEF'S REPORT BUILDER SYNC ---------------- */

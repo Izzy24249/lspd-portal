@@ -21,7 +21,7 @@
  */
 
 // Bump when the website needs something new from this file. admin.html warns if this is behind.
-const BACKEND_VERSION = 213;
+const BACKEND_VERSION = 214;
 
 const PROPS_ = PropertiesService.getScriptProperties();
 const CONFIG_SHEET_ = "Portal Config";
@@ -3340,6 +3340,29 @@ const RESULTS_ = ["Check ID", "When", "Officer ID", "Officer", "Score", "Out Of"
 function me_(acct) { const p = acctProfile_(acct); return { id: acct.id, name: ((p.title || "Officer") + " " + voiceLast_(p.name || "")).trim(), cs: p.callsign || "", level: p.level, lv: LEVELS_.indexOf(p.level) }; }
 const atLeast_ = (m, lv) => m.lv >= LEVELS_.indexOf(lv);
 // --- Discord DMs: only when switched on AND a bot token is saved (Admin → Officer Accounts, owner) ---
+// --- the MDT's Discord bot (owner, Admin -> Officer Accounts): who it is and every slash command it has ---
+function botInfo_(fresh) {
+  const tok = PROPS_.getProperty("BOT_TOKEN"); if (!tok) return { ok: true, hasToken: false };
+  const c = CacheService.getScriptCache(); if (!fresh) { const hit = c.get("bot_info"); if (hit) { try { return JSON.parse(hit); } catch (e) {} } }
+  const H = { headers: { Authorization: "Bot " + tok }, muteHttpExceptions: true }, get = u => { const r = UrlFetchApp.fetch("https://discord.com/api/v10" + u, H); return { c: r.getResponseCode(), j: (() => { try { return JSON.parse(r.getContentText()); } catch (e) { return null; } })() }; };
+  const me = get("/users/@me"); if (me.c === 401) return { ok: true, hasToken: true, error: "Discord says the saved bot token isn't valid (it may have been reset). Paste the new one." };
+  if (me.c !== 200 || !me.j) return { ok: true, hasToken: true, error: "Couldn't reach Discord (" + me.c + ")." };
+  const app = get("/oauth2/applications/@me"), appId = app.j && app.j.id ? str_(app.j.id) : str_(me.j.id), guild = discordStatus_().guildId;
+  const flat = (list, scope) => { const out = []; (list || []).forEach(cm => { if (cm.type && cm.type !== 1) { out.push({ name: cm.name, desc: cm.type === 2 ? "Right-click a member → Apps" : "Right-click a message → Apps", opts: "", scope: scope }); return; }
+    const subs = (cm.options || []).filter(o => o.type === 1 || o.type === 2);
+    const optStr = o => (o.options || []).filter(x => x.type > 2).map(x => (x.required ? "<" : "[") + x.name + (x.required ? ">" : "]")).join(" ");
+    if (!subs.length) out.push({ name: cm.name, desc: str_(cm.description), opts: optStr(cm), scope: scope });
+    subs.forEach(sb => { if (sb.type === 1) out.push({ name: cm.name + " " + sb.name, desc: str_(sb.description), opts: optStr(sb), scope: scope });
+      else (sb.options || []).forEach(x => out.push({ name: cm.name + " " + sb.name + " " + x.name, desc: str_(x.description), opts: optStr(x), scope: scope })); }); }); return out; };
+  const g = get("/applications/" + appId + "/commands"), gg = guild ? get("/applications/" + appId + "/guilds/" + guild + "/commands") : { c: 0, j: [] };
+  let cmds = []; if (g.c === 200) cmds = cmds.concat(flat(g.j, "everywhere")); if (gg.c === 200) cmds = cmds.concat(flat(gg.j, "LSPD server"));
+  cmds.sort((a, b) => a.name.localeCompare(b.name));
+  let inServer = null; if (guild) { const m = get("/guilds/" + guild + "/members/" + str_(me.j.id)); inServer = m.c === 200; }
+  const out = { ok: true, hasToken: true, bot: { id: str_(me.j.id), name: str_(me.j.global_name || me.j.username), username: str_(me.j.username), avatar: avatarUrl_(str_(me.j.id), str_(me.j.avatar)), inServer: inServer },
+    commands: cmds, live: g.c === 200 || gg.c === 200, at: Date.now() };
+  try { c.put("bot_info", JSON.stringify(out), 600); } catch (e) {}
+  return out;
+}
 function dmOn_() { return PROPS_.getProperty("DM_ON") === "1" && !!PROPS_.getProperty("BOT_TOKEN"); }
 function dm_(discordId, text) {
   if (!dmOn_() || !/^\d{15,21}$/.test(str_(discordId))) return false;
@@ -5560,13 +5583,14 @@ function handleAdmin_(d) {
       ownerOnly();
       if (d.digestHook != null && str_(d.digestHook)) { if (!/^https:\/\/(?:ptb\.|canary\.)?discord(?:app)?\.com\/api\/webhooks\//.test(str_(d.digestHook))) throw new Error("That isn't a Discord webhook link."); PROPS_.setProperty("DIGEST_WEBHOOK_URL", str_(d.digestHook)); }
       if (d.digestOn != null) { PROPS_.setProperty("DIGEST_ON", d.digestOn ? "1" : ""); digestTrigger_(!!d.digestOn); }
-      if (d.botToken != null && str_(d.botToken)) PROPS_.setProperty("BOT_TOKEN", str_(d.botToken));
+      if (d.botToken != null && str_(d.botToken)) { PROPS_.setProperty("BOT_TOKEN", str_(d.botToken)); CacheService.getScriptCache().remove("bot_info"); }
       if (d.dmOn != null) PROPS_.setProperty("DM_ON", d.dmOn ? "1" : "");
-      if (d.clearBot) { PROPS_.deleteProperty("BOT_TOKEN"); PROPS_.setProperty("DM_ON", ""); }
+      if (d.clearBot) { PROPS_.deleteProperty("BOT_TOKEN"); PROPS_.setProperty("DM_ON", ""); CacheService.getScriptCache().remove("bot_info"); }
       logAdmin_(me.username, "extras", "digest " + (PROPS_.getProperty("DIGEST_ON") ? "on" : "off") + " · DMs " + (PROPS_.getProperty("DM_ON") ? "on" : "off"));
       return { ok: true, dm: { on: PROPS_.getProperty("DM_ON") === "1", hasToken: !!PROPS_.getProperty("BOT_TOKEN") }, digest: { on: PROPS_.getProperty("DIGEST_ON") === "1", hasHook: !!PROPS_.getProperty("DIGEST_WEBHOOK_URL") } };
     }
     case "digestTest": { ownerOnly(); return digestPost_(true); }
+    case "botInfo": { ownerOnly(); return botInfo_(!!d.fresh); }
     case "builderSetup": {
       if (["owner", "admin"].indexOf(me.role) === -1) throw new Error("Only an owner or admin can change this.");
       return builderSetup_(me, d.on == null ? null : !!d.on);
