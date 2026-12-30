@@ -248,9 +248,9 @@ body.teuv::before,body.teuv::after,.teuv .lightbar,.teuv .hud-grid-bg,.teuv .div
 .teuv.teuv .rb-head::before{display:none!important}
 .teuv.teuv .rb-head{margin-bottom:calc(min(190px,(100vw - 104px)*.1361) - 52px)}
 .teuv .fwyv i{background-position:center bottom;background-size:min(2560px,calc((100vw - 104px)*1.8338)) auto}
-.teuv .fwyv .v-day{background-image:url(img/teu/gantry-day.jpg)!important}
-.teuv .fwyv .v-dusk{background-image:url(img/teu/gantry-dusk.jpg)!important}
-.teuv .fwyv .v-night{background-image:url(img/teu/gantry-night.jpg)!important}
+.teuv .fwyv .v-day{background-image:url(img/teu/freeway-day.jpg)!important}
+.teuv .fwyv .v-dusk{background-image:url(img/teu/freeway-dusk.jpg)!important}
+.teuv .fwyv .v-night{background-image:url(img/teu/freeway-night.jpg)!important}
 .teuv.teuv .tsign,.teuv.teuv .tsg{box-shadow:inset 0 0 0 2px #00583a,0 3px 0 1px #02281a,0 5px 9px rgba(0,0,0,.35)}
 }
 .teuv .tgr{display:none}
