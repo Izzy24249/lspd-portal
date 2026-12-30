@@ -21,7 +21,7 @@
  */
 
 // Bump when the website needs something new from this file. admin.html warns if this is behind.
-const BACKEND_VERSION = 210;
+const BACKEND_VERSION = 211;
 
 const PROPS_ = PropertiesService.getScriptProperties();
 const CONFIG_SHEET_ = "Portal Config";
@@ -1880,7 +1880,8 @@ function logSections_(form, values, checklists, repeaters) {
         if (!v && f.id === S.units) v = "None";
         if (!v || ((S.onlyYes || []).indexOf(f.id) !== -1 && v !== "Yes")) return;
         const party = /^PARTY (\d)$/.exec(cur); if (party) L = L.replace(new RegExp("^P" + party[1] + "\\s+"), "");
-        if (f.type === "officer" || f.type === "officers") v = noId(v);
+        if (f.type === "officers") v = noId(v);          // the filing officer keeps their Discord ID: L-104 | F. Duzen (1234…)
+        else if (f.type === "officer") v = v.split(";")[0].trim();
         sec(cur).rows.push([L, url((party ? "Party " + party[1] + " " : "") + L, v).replace(/\s*\n\s*/g, " ")]);
       });
       return;
