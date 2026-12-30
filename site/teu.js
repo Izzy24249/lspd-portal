@@ -26,7 +26,7 @@ function dress(){
  // letterhead on the finished report
  const pv=document.getElementById("fpPrev");if(!pv.querySelector(".tlh"))pv.insertAdjacentHTML("afterbegin",'<header class="tlh"><img src="img/teu/teu-left.png" alt=""><div><b>Los Santos Police Department</b><span>Traffic Enforcement Unit</span></div><img src="img/teu/teu-right.png" alt=""><h2></h2></header>');
  pv.querySelector(".tlh h2").textContent=(ctrl.getValue("teuType")||"").replace(/\s*\(.*/,"");
- const pre=document.getElementById("fpText");pre.innerHTML=Portal.esc(reportText()).split("\n").map(l=>/^=== .* ===$/.test(l)?`<span class="s"><u>=== </u>${l.slice(4,-4)}<u> ===</u></span>`:l.replace(/^([A-Z0-9][^:]{1,60}):(?= )/,'<span class="k">$1:</span>').replace(/\[[A-Z ]+\]/g,'<span class="w">$&</span>')).join("\n")+(document.getElementById("fpSign").checked?`\n<span class="ink" aria-hidden="true">${Portal.esc(ctrl.signer().name)}</span>`:"");
+ document.getElementById("fpText").innerHTML=ctrl.reportHTML(document.getElementById("fpSign").checked)+(document.getElementById("fpSign").checked?`<span class="ink" aria-hidden="true">${Portal.esc(ctrl.signer().name)}</span>`:"");
 }
 // the freeway: three renders of the same road (day, sunset, night) blended by the clock on the officer's own device
 function scene(){

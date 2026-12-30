@@ -1513,78 +1513,82 @@ window.Portal = (function () {
       dropPics(); setDefaults(); fillRows(); refresh(); clearDraft();
     }
 
-    // "textStyle": "standard" — the report standard: INCIDENT DETAILS / NARRATIVE / INVOLVED PARTIES / USE OF FORCE / SIGNATURE.
-    // form.std says which box plays which part; every other filled-in box is listed under INCIDENT DETAILS in form order.
+    // "textStyle": "standard" — the preview, the PDF and Copy all use reportSections() below. form.std says which box plays which part.
     function signer(d) {
       const S = form.std || {}, v = d.values, m = String(v[S.officer] || "").split(";")[0].replace(/\s*\(\d{15,21}\)\s*$/, "").trim(), cut = m.indexOf("|");
       return { rank: v[S.rank] || "", name: (cut === -1 ? m : m.slice(cut + 1)).trim(), call: v[S.badge] || (cut === -1 ? "" : m.slice(0, cut).trim()) };
     }
-    function standardText(sign) {
-      const d = collect(), hid = hiddenIds(), S = form.std || {}, v = d.values, L = [];
-      const def = id => fieldDefs.find(f => f.id === id) || {};
-      const up = t => String(t).split(/(https?:\/\/\S+)/i).map((p, i) => i % 2 ? p : p.toUpperCase()).join("");   // web links keep their capitals
+    // The finished report as sections, the same layout as the Discord post: [{ title, rows: [[label, answer, missing?]], items: [], text }].
+    // Boxes left blank are skipped, except required ones, which show as [required].
+    function reportSections(sign) {
+      const d = collect(), hid = hiddenIds(), S = form.std || {}, v = d.values, out = [];
+      const sec = t => { let x = out.find(y => y.title === t); if (!x) { x = { title: t, rows: [], items: [], text: "" }; out.push(x); } return x; };
+      const def = id => fieldDefs.find(f => f.id === id) || {}, noId = x => String(x).split(";").map(e => e.replace(/\s*\(\d{15,21}\)\s*$/, "").trim()).filter(Boolean).join(", ");
+      const label = f => String(f.label || f.id).replace(/[:：]\s*$/, "").trim(), first = ids => (ids || []).map(i => v[i]).find(Boolean) || "";
       const day = x => /^\d{4}-\d\d-\d\d$/.test(x || "") ? x.slice(5, 7) + "/" + x.slice(8) + "/" + x.slice(0, 4) : x;
-      const val = id => { let x = v[id] || ""; const t = def(id).type; if (t === "date") x = day(x); if (t === "time" && x) x = x.replace(":", "") + " HOURS"; if (t === "officer" || t === "officers") x = x.split(";").map(e => e.replace(/\s*\(\d{15,21}\)\s*$/, "").trim()).filter(Boolean).join(", "); return x; };
-      const line = (k, x) => L.push(up(k) + ": " + up(x)), sec = t => { if (L.length) L.push(""); L.push("=== " + t + " ==="); };
-      const label = id => (S.labels || {})[id] || String(def(id).label || id).replace(/:\s*$/, "");
-      const first = ids => (ids || []).map(i => v[i]).find(Boolean) || "";
-      const me = signer(d), who = [me.rank, me.name].filter(Boolean).join(" ") || "[OFFICER]", type = v[S.type] || "", P = S.parties && S.parties.type === type ? S.parties : null;
-      const date = val(S.date) || "[DATE]", time = val(S.time) || "[TIME] HOURS";
-      const special = new Set([S.type, S.officer, S.rank, S.badge, S.date, S.time, S.doing, S.units, S.suspects, S.people].concat(S.top || [], S.force || [], S.pit || [], S.names || [], S.narr || [], P ? [P.count] : []));
-      const isParty = id => !!P && new RegExp("^" + P.id + "\\d").test(id);
-
-      sec("INCIDENT DETAILS");
-      line("REPORT TYPE", type || form.title); line("DATE", date); line("TIME", time);
-      (S.top || []).forEach(id => { if (val(id)) line(label(id), val(id)); });
+      const me = signer(d), who = [me.rank, me.name].filter(Boolean).join(" ") || "[officer]", type = v[S.type] || "", P = S.parties && S.parties.type === type ? S.parties : null;
+      // the opening line of the narrative is written from the boxes above it
+      const opener = () => {
+        const name = first(S.names), off = v[S.offence] && v[S.offence] !== "Other" ? v[S.offence] : "", doing = v[S.doing] ? v[S.doing].charAt(0).toLowerCase() + v[S.doing].slice(1) : "[activity]";
+        const what = P ? "I responded to a motor vehicle accident" : off ? "I observed " + (name || "the driver") + " committing the offense of " + off : "I handled the following";
+        return "On " + (day(v[S.date]) || "[date]") + " at approximately " + (v[S.time] ? v[S.time].replace(":", "") : "[time]") + " hours, I, " + who + (me.call ? ", " + me.call : "") + ", was " + doing + " when " + what + ".";
+      };
+      const closer = () => { if (!P || !v[P.fault]) return ""; const pn = (/^Party (\d)$/.exec(v[P.fault]) || [])[1], nm = pn ? v[P.id + pn + "Name"] : "";
+        return pn ? " Based on my investigation, I determined that Party " + pn + (nm ? " (" + nm + ")" : "") + " was at fault." : /^Shared/.test(v[P.fault]) ? " Based on my investigation, I determined that fault was shared." : " Fault is undetermined and needs follow-up."; };
+      const START = "REPORT INFORMATION"; let head = START, cur = START;
       blocks.forEach(b => {
-        if (!blockOn(b)) return;
-        (b.type === "fields" || b.type === "strip" ? b.fields || [] : []).forEach(f => {
-          const x = val(f.id);
-          if (!x || f.type === "static" || hid[f.id] || special.has(f.id) || isParty(f.id) || (S.hideIf || {})[f.id] === x || ((S.onlyYes || []).indexOf(f.id) !== -1 && x !== "Yes")) return;
-          line(label(f.id), x);
-        });
-        if (b.type === "checklist") { const on = (b.items || []).filter(it => d.checklists[b.id][it.topic]).map(it => it.topic); if (on.length) line(b.title, on.join(", ")); }
-        if (b.type === "longtext" && v[b.id] && !special.has(b.id)) line(b.title, v[b.id]);
-        if (b.type === "repeater" && !special.has(b.id)) {
-          const tot = b.totals && b.totals.on ? b.totals : null, rows = (d.repeaters[b.id] || []).filter(r => (b.columns || []).some(c => (c.type !== "select" || c.blank) && r[c.id] && !(tot && c.id === tot.countCol)));
-          if (!rows.length) return;
-          L.push(up(b.title) + ":"); let mo = 0, fine = 0;
-          rows.forEach((r, i) => { const n = tot ? Math.max(1, parseInt(r[tot.countCol], 10) || 1) : 1;
-            if (tot) { const s = sentence(r[tot.col], n); mo += s.months; fine += s.fine; }
-            L.push(up((i + 1) + ". " + (b.columns || []).filter(c => !(tot && c.id === tot.countCol)).map(c => r[c.id]).filter(Boolean).join(" - ") + (n > 1 ? " x" + n : ""))); });
-          if (mo || fine) line("SENTENCE TOTAL", [mo ? mo + " months" : "", fine ? "$" + fine.toLocaleString("en-US") + " fine" : ""].filter(Boolean).join(", "));
+        if (!blockOn(b) || (b.id && hid[b.id])) return;
+        if (b.type === "text" && b.style === "heading") { head = cur = String(b.text || "").trim().toUpperCase(); return; }
+        if (b.type === "fields" || b.type === "strip") {
+          (b.fields || []).forEach(f => {
+            if (f.type === "static" || hid[f.id]) return;
+            let x = v[f.id] || "", L = label(f);
+            if (!x && f.id === S.units) x = "None";
+            if ((S.onlyYes || []).indexOf(f.id) !== -1 && x !== "Yes") return;
+            const party = /^PARTY (\d)$/.exec(cur); if (party) L = L.replace(new RegExp("^P" + party[1] + "\\s+"), "");
+            if (!x) { if (f.required) sec(cur).rows.push([L, "[required]", true]); return; }
+            if (f.type === "officer" || f.type === "officers") x = noId(x);
+            sec(cur).rows.push([L, x.replace(/\s*\n\s*/g, " ")]);
+            const sp = S.speed || [], over = f.id === sp[0] || f.id === sp[1] ? parseFloat(v[sp[0]]) - parseFloat(v[sp[1]]) : 0;
+            if (over > 0 && f.id === sp[0]) sec(cur).rows.push(["Over the Limit By", Math.round(over * 10) / 10 + " mph"]);
+          });
+          return;
+        }
+        // clips belong with the other footage; every other list keeps its own heading
+        const T = String(b.title || "").trim().toUpperCase(), into = /footage/i.test(cur) && b.type === "repeater" ? cur : T;
+        if (b.type === "checklist") {
+          const on = (b.items || []).filter(it => d.checklists[b.id][it.topic]).map(it => it.topic); if (on.length) sec(T).items.push(...on);
+        } else if (b.type === "repeater") {
+          const cols = b.columns || [], tot = b.totals && b.totals.on ? b.totals : null; let mo = 0, fine = 0;
+          const rows = (d.repeaters[b.id] || []).filter(r => cols.some(c => ((c.type !== "select" && c.type !== "link") || c.blank) && r[c.id] && !(tot && c.id === tot.countCol)));
+          rows.forEach(r => {
+            if (tot) {
+              const raw = r[tot.col] || "", n = Math.max(1, parseInt(r[tot.countCol], 10) || 1), x = sentence(raw, n), m = /^(.*?)\s*\((Felony|Misdemeanor|Infraction)[^)]*\)\s*$/i.exec(raw); mo += x.months; fine += x.fine;
+              const bits = [m ? m[2] : "", x.months ? x.months + " months" : "", x.fine ? "$" + x.fine.toLocaleString("en-US") : ""].filter(Boolean).join(" · "), rest = cols.filter(c => c.id !== tot.col && c.id !== tot.countCol).map(c => r[c.id]).filter(Boolean).join(" · ");
+              sec(into).items.push((m ? m[1] : raw) + " (x" + n + ")" + (bits ? " - " + bits : "") + (rest ? " · " + rest : ""));
+            } else sec(into).items.push(cols.map(c => ({ c: c, x: r[c.id] })).filter(y => y.x).map((y, i) => { const x = y.c.type === "officer" ? noId(y.x) : String(y.x); return i === 0 || /^https?:/i.test(x) ? x : label(y.c) + ": " + x; }).join(" - "));
+          });
+          if (tot && rows.length > 1 && (mo || fine)) sec(into).items.push("Total: " + [mo ? mo + " months" : "", fine ? "$" + fine.toLocaleString("en-US") : ""].filter(Boolean).join(" · "));
+        } else if (b.type === "longtext") {
+          const main = (S.narr || []).indexOf(b.id) !== -1, x = v[b.id] || "";
+          if (main) sec(T).text = opener() + " " + (x || "[action taken]") + closer(); else if (x) sec(T).text = x;
+          if (head === START || !/scene|fault|force|footage|arrest|charges/i.test(head)) cur = "OUTCOME";
         }
       });
-      const sp = (S.speed || []).map(id => hid[id] ? NaN : parseFloat(v[id]));
-      if (sp[0] > sp[1]) line("OVER THE LIMIT BY", Math.round((sp[0] - sp[1]) * 10) / 10 + " MPH");
-
-      const name = first(S.names), off = v[S.offence] && v[S.offence] !== "Other" ? v[S.offence] : "";
-      const opener = P ? "I RESPONDED TO A MOTOR VEHICLE ACCIDENT" : off ? "I OBSERVED " + (name || "THE DRIVER") + " COMMITTING THE OFFENCE OF " + off : "I HANDLED THE FOLLOWING";
-      let fault = "";
-      if (P && v[P.fault]) { const pn = (/^Party (\d)$/.exec(v[P.fault]) || [])[1], nm = pn ? v[P.id + pn + "Name"] : "";
-        fault = pn ? " BASED ON MY INVESTIGATION, I DETERMINED THAT PARTY " + pn + (nm ? " (" + nm + ")" : "") + " WAS AT FAULT." : /^Shared/.test(v[P.fault]) ? " BASED ON MY INVESTIGATION, I DETERMINED THAT FAULT WAS SHARED." : " FAULT IS UNDETERMINED AND NEEDS FOLLOW-UP."; }
-      sec("NARRATIVE");
-      L.push(up("ON " + date + " AT APPROXIMATELY " + time + ", I, " + who + (me.call ? ", " + me.call : "") + ", WAS " + (v[S.doing] || "[ACTIVITY]") + " WHEN " + opener + ". " + (first(S.narr) || "[ACTION TAKEN]") + fault));
-
-      sec("INVOLVED PARTIES");
-      const people = (d.repeaters[S.people] || []).filter(r => r.name || r.sid);
-      if (P) for (let n = 1; n <= (parseInt(v[P.count], 10) || 0); n++) {
-        L.push("PARTY " + n);
-        fieldDefs.forEach(f => { if (f.id.indexOf(P.id + n) === 0 && val(f.id)) line(label(f.id).replace(/^P\d\s+/, ""), val(f.id)); });
-        L.push("");
-      } else if (people.length) people.forEach(r => line(r.role || "Involved Party", [r.name, r.sid ? "ID " + r.sid : ""].filter(Boolean).join(", ")));
-      else line("SUSPECT / CIVILIAN", name || "N/A");
-      (d.repeaters[S.suspects] || []).filter(r => r.name || r.sid || r.dob).forEach((r, i) => line("SUSPECT " + (i + 2), [r.name, r.sid ? "ID " + r.sid : "", r.dob ? "DOB " + r.dob : ""].filter(Boolean).join(", ")));
-      line("REPORTING OFFICER", who + (me.call ? " (" + me.call + ")" : ""));
-      if (val(S.units)) line("ASSISTING OFFICERS", val(S.units));
-
-      sec("USE OF FORCE");
-      const pitOn = (S.pit || []).some(id => fieldDefs.some(f => f.id === id) && !hid[id]), force = first(S.force);
-      const acts = [force && force !== "None" ? force : "", v[S.pitDone] === "Yes" ? "PIT Maneuver" : ""].filter(Boolean);
-      L.push(up(acts.join(", ") || "None"));
-      if (pitOn) line("PIT BODYCAM FOOTAGE", first(S.pit) || "[LINK OR REASON REQUIRED]");
-      if (sign !== false) { sec("SIGNATURE"); L.push("RESPECTFULLY SUBMITTED,", up([who, me.call, form.unitName].filter(Boolean).join(" | "))); }
-      return L.join("\n");
+      if (sign !== false) sec("SIGNATURE").text = "Respectfully submitted,\n" + [who, me.call, form.unitName].filter(Boolean).join(" | ");
+      return out.filter(x => x.rows.length || x.items.length || x.text);
+    }
+    // plain text for Copy: [ SECTION ], a rule, answers lined up
+    function standardText(sign) {
+      return reportSections(sign).map(x => {
+        const w = Math.max(0, ...x.rows.map(r => r[0].length).filter(n => n <= 30)) + 2;
+        return "[ " + x.title + " ]\n" + "-".repeat(56) + "\n" + x.rows.map(r => (r[0] + ":").padEnd(w) + (r[0].length + 1 >= w ? " " : "") + r[1]).concat(x.items.map(i => "  • " + i), x.text ? [x.text] : []).join("\n");
+      }).join("\n\n");
+    }
+    // the same report for the page and the PDF: headings with two lined-up columns
+    function reportHTML(sign) {
+      const mark = t => esc(t).replace(/\[(required|officer|date|time|activity|action taken)\]/g, '<mark class="w">[$1]</mark>');
+      return reportSections(sign).map(x => `<section class="rs"><h3 class="s">${esc(x.title)}</h3>${x.rows.length ? `<dl>${x.rows.map(r => `<div><dt>${esc(r[0])}</dt><dd>${r[2] ? '<mark class="w">Required</mark>' : esc(r[1])}</dd></div>`).join("")}</dl>` : ""}${x.items.length ? `<ul>${x.items.map(i => `<li>${esc(i)}</li>`).join("")}</ul>` : ""}${x.text ? `<p>${mark(x.text)}</p>` : ""}</section>`).join("");
     }
 
     function toText(opts) {
@@ -1662,7 +1666,7 @@ window.Portal = (function () {
       blocks.filter(b => b.columns && !hid[b.id]).forEach(b => { n++; if (qa(`tr.dyn[data-rep="${CSS.escape(b.id)}"]`).some(tr => [...tr.querySelectorAll("input[data-k],select[data-k]")].some(x => x.type !== "hidden" && String(x.value || "").trim()))) ok++; });
       return n ? Math.round(ok / n * 100) : 0;
     }
-    return { collect, pictures, validate, clear, toText, signer: () => signer(collect()), restoreDraft, fillMe, completeness, saveDraft: () => { clearTimeout(timer); saveDraft(); },
+    return { collect, pictures, validate, clear, toText, reportHTML: sign => form.textStyle === "standard" ? reportHTML(sign) : "", signer: () => signer(collect()), restoreDraft, fillMe, completeness, saveDraft: () => { clearTimeout(timer); saveDraft(); },
       load: d => { load(d || {}); READY = true; refresh(); },
       setValue: (id, v) => { const el = q(`[data-f="${CSS.escape(id)}"]`); if (el && el.value !== v) { el.value = v; el.classList.remove("err"); refresh(); } },
       rosterFor: id => { const f = fieldDefs.find(x => x.id === id); return f ? rosterItems(f.rosterDivisions, f) : []; },
