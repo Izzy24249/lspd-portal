@@ -2812,7 +2812,7 @@ window.PORTAL_TEMPLATES = [
   "section": "Division reports",
   "icon": "🚦",
   "title": "TEU Field Report",
-  "description": "Traffic Enforcement Unit: traffic stops, impounds, pursuits, DUI, CVE inspections, incidents and bicycle patrol.",
+  "description": "Traffic Enforcement Unit: traffic stops, impounds, pursuits, DUI, CVE inspections, incidents, bicycle patrol and motor vehicle accidents.",
   "submitLabel": "Submit TEU Report",
   "color": "#84cc16",
   "embedTitle": "🚦 TEU · {teuType}",
@@ -2849,10 +2849,12 @@ window.PORTAL_TEMPLATES = [
        "DUI Investigation Report",
        "CVE Inspection Report",
        "Incident Report (Non-Arrest)",
-       "Bicycle Patrol Unit Report"
+       "Bicycle Patrol Unit Report",
+       "Motor Vehicle Accident Report"
       ],
       "required": true,
-      "default": "Traffic Stop Report"
+      "default": "Traffic Stop Report",
+      "display": "tabs"
      }
     ]
    },
@@ -2870,6 +2872,7 @@ window.PORTAL_TEMPLATES = [
        "TEU Officer II",
        "TEU Officer",
        "TEU Probationary Officer",
+       "TEU Trainee",
        "Honorary TEU Officer"
       ],
       "default": "TEU Officer"
@@ -2925,11 +2928,48 @@ window.PORTAL_TEMPLATES = [
       "type": "time"
      },
      {
+      "id": "teuDoing",
+      "label": "What Were You Doing",
+      "type": "select",
+      "options": [
+       "Patrolling within Los Santos city limits",
+       "Responding to the latest 911 call via CAD",
+       "Responding to a city wide panic",
+       "Running radar via patrol car",
+       "Requested on scene as a supervisor",
+       "Conducting a bicycle patrol"
+      ],
+      "blank": true
+     }
+    ]
+   },
+   {
+    "type": "strip",
+    "fields": [
+     {
       "id": "teuLoc",
       "label": "Location",
       "type": "text",
-      "placeholder": "Strawberry Avenue",
+      "placeholder": "Vespucci Blvd / Alta St",
       "required": true
+     },
+     {
+      "id": "teuDir",
+      "label": "Direction of Travel",
+      "type": "select",
+      "options": [
+       "Northbound",
+       "Eastbound",
+       "Southbound",
+       "Westbound"
+      ],
+      "blank": true
+     },
+     {
+      "id": "teuPostal",
+      "label": "Postal",
+      "type": "text",
+      "placeholder": "745"
      }
     ]
    },
@@ -2946,7 +2986,8 @@ window.PORTAL_TEMPLATES = [
        "Rain",
        "Fog",
        "Storm",
-       "Snow"
+       "Snow",
+       "Wind"
       ],
       "blank": true
      },
@@ -2959,7 +3000,9 @@ window.PORTAL_TEMPLATES = [
        "Wet",
        "Icy",
        "Flooded",
-       "Under Construction"
+       "Under Construction",
+       "Slippery",
+       "Debris on Road"
       ],
       "blank": true
      }
@@ -3133,6 +3176,14 @@ window.PORTAL_TEMPLATES = [
        "Expired Registration",
        "Equipment Violation",
        "Suspended License",
+       "Illegal Parking",
+       "Driving Under the Influence",
+       "No Driver's License",
+       "No Insurance",
+       "No Registration",
+       "No Seatbelt",
+       "No License Plate",
+       "Towing Without a License",
        "Other"
       ],
       "required": true,
@@ -3174,21 +3225,48 @@ window.PORTAL_TEMPLATES = [
      },
      {
       "id": "tsDevice",
-      "label": "Device Used",
-      "type": "text",
-      "placeholder": "Radar gun"
+      "label": "Measured By",
+      "type": "select",
+      "options": [
+       "Radar",
+       "Lidar",
+       "Pacing",
+       "Visual Estimate"
+      ],
+      "blank": true
      },
      {
       "id": "tsCal",
-      "label": "Calibration Status",
-      "type": "text",
-      "placeholder": "Current"
+      "label": "Radar / Lidar Calibrated?",
+      "type": "select",
+      "options": [
+       "Yes",
+       "No"
+      ],
+      "blank": true
      }
     ],
     "when": {
      "field": "teuType",
      "is": [
       "Traffic Stop Report"
+     ]
+    }
+   },
+   {
+    "type": "fields",
+    "fields": [
+     {
+      "id": "tsCalWhy",
+      "label": "Why was it not calibrated?",
+      "type": "text",
+      "placeholder": "Radar was not tested this shift"
+     }
+    ],
+    "when": {
+     "field": "tsCal",
+     "is": [
+      "No"
      ]
     }
    },
@@ -3216,6 +3294,7 @@ window.PORTAL_TEMPLATES = [
        "Verbal Warning",
        "Written Warning",
        "Citation Issued",
+       "Summons Issued",
        "Vehicle Impounded",
        "Arrest Made"
       ],
@@ -3569,6 +3648,29 @@ window.PORTAL_TEMPLATES = [
     }
    },
    {
+    "type": "fields",
+    "fields": [
+     {
+      "id": "imName",
+      "label": "Driver / Owner Name",
+      "type": "text",
+      "placeholder": "Phil Cantoon"
+     },
+     {
+      "id": "imId",
+      "label": "State ID / DL #",
+      "type": "text",
+      "placeholder": "LS-104582"
+     }
+    ],
+    "when": {
+     "field": "teuType",
+     "is": [
+      "Vehicle Impound Report"
+     ]
+    }
+   },
+   {
     "type": "strip",
     "fields": [
      {
@@ -3716,6 +3818,67 @@ window.PORTAL_TEMPLATES = [
     }
    },
    {
+    "type": "strip",
+    "fields": [
+     {
+      "id": "imTow",
+      "label": "Tow Operator",
+      "type": "text",
+      "placeholder": "Los Santos Towing"
+     },
+     {
+      "id": "imCounty",
+      "label": "County Tow",
+      "type": "select",
+      "options": [
+       "Yes",
+       "No"
+      ],
+      "blank": true
+     },
+     {
+      "id": "imDamage",
+      "label": "Existing Damage?",
+      "type": "select",
+      "options": [
+       "Yes",
+       "No"
+      ],
+      "blank": true
+     }
+    ],
+    "when": {
+     "field": "teuType",
+     "is": [
+      "Vehicle Impound Report"
+     ]
+    }
+   },
+   {
+    "type": "fields",
+    "fields": [
+     {
+      "id": "imDamageDesc",
+      "label": "Describe the damage",
+      "type": "text",
+      "placeholder": "Dent on the rear bumper"
+     },
+     {
+      "id": "imDamagePic",
+      "label": "Damage Photos",
+      "type": "link",
+      "upload": true,
+      "placeholder": "https://…"
+     }
+    ],
+    "when": {
+     "field": "imDamage",
+     "is": [
+      "Yes"
+     ]
+    }
+   },
+   {
     "type": "fields",
     "fields": [
      {
@@ -3733,6 +3896,35 @@ window.PORTAL_TEMPLATES = [
      "field": "teuType",
      "is": [
       "Vehicle Impound Report"
+     ]
+    }
+   },
+   {
+    "type": "strip",
+    "fields": [
+     {
+      "id": "puName",
+      "label": "Suspect Name",
+      "type": "text",
+      "placeholder": "Phil Cantoon"
+     },
+     {
+      "id": "puId",
+      "label": "State ID / DL #",
+      "type": "text",
+      "placeholder": "LS-104582"
+     },
+     {
+      "id": "puDob",
+      "label": "Date of Birth",
+      "type": "text",
+      "placeholder": "04/12/1995"
+     }
+    ],
+    "when": {
+     "field": "teuType",
+     "is": [
+      "Vehicle Pursuit Report"
      ]
     }
    },
@@ -3925,7 +4117,10 @@ window.PORTAL_TEMPLATES = [
        "Suspect Arrested",
        "Suspect Escaped",
        "Vehicle Disabled",
-       "Crash"
+       "Crash",
+       "Suspect Stopped",
+       "Suspect Lost",
+       "Terminated by Supervisor"
       ],
       "required": true,
       "blank": true
@@ -3975,15 +4170,139 @@ window.PORTAL_TEMPLATES = [
     }
    },
    {
-    "type": "longtext",
-    "id": "puNarr",
-    "title": "PURSUIT NARRATIVE",
-    "maxLength": 2000,
-    "hint": "Where it started, the route, why it ended.",
+    "type": "fields",
+    "fields": [
+     {
+      "id": "puInjLoc",
+      "label": "Where is the injury?",
+      "type": "text",
+      "placeholder": "Left arm"
+     },
+     {
+      "id": "puInjType",
+      "label": "Type of Injury",
+      "type": "text",
+      "placeholder": "Bruising"
+     }
+    ],
+    "when": {
+     "field": "puInj",
+     "is": [
+      "Yes"
+     ]
+    }
+   },
+   {
+    "type": "checklist",
+    "id": "puEvents",
+    "title": "PURSUIT EVENTS",
+    "colTopic": "Item",
+    "colStandard": "",
+    "colCheck": "✓",
+    "items": [
+     {
+      "topic": "Pursuit Initiated",
+      "standard": ""
+     },
+     {
+      "topic": "Backup Requested",
+      "standard": ""
+     },
+     {
+      "topic": "Air Unit on Scene",
+      "standard": ""
+     },
+     {
+      "topic": "Spikes Deployed",
+      "standard": ""
+     },
+     {
+      "topic": "PIT Maneuver",
+      "standard": ""
+     },
+     {
+      "topic": "Rolling Roadblock",
+      "standard": ""
+     },
+     {
+      "topic": "Pursuit Terminated",
+      "standard": ""
+     },
+     {
+      "topic": "Suspect in Custody",
+      "standard": ""
+     }
+    ],
+    "display": "selected",
     "when": {
      "field": "teuType",
      "is": [
       "Vehicle Pursuit Report"
+     ]
+    }
+   },
+   {
+    "type": "strip",
+    "fields": [
+     {
+      "id": "puPitTry",
+      "label": "PIT Attempted?",
+      "type": "select",
+      "options": [
+       "Yes",
+       "No"
+      ],
+      "blank": true
+     },
+     {
+      "id": "puPitDone",
+      "label": "PIT Executed?",
+      "type": "select",
+      "options": [
+       "Yes",
+       "No"
+      ],
+      "blank": true
+     },
+     {
+      "id": "puForce",
+      "label": "Use of Force",
+      "type": "select",
+      "options": [
+       "None",
+       "Verbal Commands",
+       "Hands-on / Physical",
+       "Taser",
+       "Baton",
+       "Less-lethal",
+       "Spike Strips",
+       "Firearm Discharged"
+      ],
+      "blank": true
+     }
+    ],
+    "when": {
+     "field": "teuType",
+     "is": [
+      "Vehicle Pursuit Report"
+     ]
+    }
+   },
+   {
+    "type": "fields",
+    "fields": [
+     {
+      "id": "puPitCam",
+      "label": "PIT bodycam clip link, or why there is none",
+      "type": "text",
+      "placeholder": "https://medal.tv/your-clip",
+      "required": true
+     }
+    ],
+    "when": {
+     "field": "puPitDone",
+     "is": [
+      "Yes"
      ]
     }
    },
@@ -4362,6 +4681,28 @@ window.PORTAL_TEMPLATES = [
       "label": "Plate",
       "type": "text",
       "placeholder": "2DRUNK2"
+     },
+     {
+      "id": "duColor",
+      "label": "Vehicle Color",
+      "type": "select",
+      "options": [
+       "White",
+       "Black",
+       "Silver",
+       "Gray",
+       "Red",
+       "Blue",
+       "Green",
+       "Yellow",
+       "Orange",
+       "Brown",
+       "Beige",
+       "Gold",
+       "Purple",
+       "Maroon"
+      ],
+      "blank": true
      }
     ],
     "when": {
@@ -4409,27 +4750,45 @@ window.PORTAL_TEMPLATES = [
     }
    },
    {
-    "type": "checklist",
-    "id": "duFst",
-    "title": "FIELD SOBRIETY TESTS",
-    "colTopic": "Item",
-    "colStandard": "",
-    "colCheck": "✓",
-    "items": [
+    "type": "strip",
+    "fields": [
      {
-      "topic": "Horizontal Gaze Nystagmus",
-      "standard": ""
+      "id": "duHgn",
+      "label": "Eye Tracking (HGN)",
+      "type": "select",
+      "options": [
+       "Not Done",
+       "Passed",
+       "Failed",
+       "Refused"
+      ],
+      "blank": true
      },
      {
-      "topic": "Walk and Turn",
-      "standard": ""
+      "id": "duWalk",
+      "label": "Walk and Turn",
+      "type": "select",
+      "options": [
+       "Not Done",
+       "Passed",
+       "Failed",
+       "Refused"
+      ],
+      "blank": true
      },
      {
-      "topic": "One Leg Stand",
-      "standard": ""
+      "id": "duLeg",
+      "label": "One-Leg Stand",
+      "type": "select",
+      "options": [
+       "Not Done",
+       "Passed",
+       "Failed",
+       "Refused"
+      ],
+      "blank": true
      }
     ],
-    "display": "selected",
     "when": {
      "field": "teuType",
      "is": [
@@ -4442,7 +4801,7 @@ window.PORTAL_TEMPLATES = [
     "fields": [
      {
       "id": "duResult",
-      "label": "Test Result",
+      "label": "Overall Test Result",
       "type": "select",
       "options": [
        "Failed",
@@ -4454,8 +4813,13 @@ window.PORTAL_TEMPLATES = [
      {
       "id": "duPbt",
       "label": "Preliminary Breath Test",
-      "type": "text",
-      "placeholder": "Administered"
+      "type": "select",
+      "options": [
+       "Administered",
+       "Refused",
+       "Not Done"
+      ],
+      "blank": true
      },
      {
       "id": "duBac",
@@ -4478,6 +4842,25 @@ window.PORTAL_TEMPLATES = [
      "field": "teuType",
      "is": [
       "DUI Investigation Report"
+     ]
+    }
+   },
+   {
+    "type": "fields",
+    "fields": [
+     {
+      "id": "duPbtPic",
+      "label": "Breathalyzer Proof",
+      "type": "link",
+      "upload": true,
+      "placeholder": "https://…",
+      "required": true
+     }
+    ],
+    "when": {
+     "field": "duPbt",
+     "is": [
+      "Administered"
      ]
     }
    },
@@ -4887,6 +5270,51 @@ window.PORTAL_TEMPLATES = [
     }
    },
    {
+    "type": "strip",
+    "fields": [
+     {
+      "id": "cvCargo",
+      "label": "Cargo",
+      "type": "text",
+      "placeholder": "Fuel tanker"
+     },
+     {
+      "id": "cvStation",
+      "label": "Weigh Station Location",
+      "type": "text",
+      "placeholder": "Route 68 weigh station"
+     },
+     {
+      "id": "cvColor",
+      "label": "Vehicle Color",
+      "type": "select",
+      "options": [
+       "White",
+       "Black",
+       "Silver",
+       "Gray",
+       "Red",
+       "Blue",
+       "Green",
+       "Yellow",
+       "Orange",
+       "Brown",
+       "Beige",
+       "Gold",
+       "Purple",
+       "Maroon"
+      ],
+      "blank": true
+     }
+    ],
+    "when": {
+     "field": "teuType",
+     "is": [
+      "CVE Inspection Report"
+     ]
+    }
+   },
+   {
     "type": "text",
     "style": "heading",
     "text": "Commercial Vehicle Info",
@@ -5028,6 +5456,116 @@ window.PORTAL_TEMPLATES = [
       "options": [
        "Yes",
        "No"
+      ],
+      "blank": true
+     }
+    ],
+    "when": {
+     "field": "teuType",
+     "is": [
+      "CVE Inspection Report"
+     ]
+    }
+   },
+   {
+    "type": "text",
+    "style": "heading",
+    "text": "Inspection Checks",
+    "when": {
+     "field": "teuType",
+     "is": [
+      "CVE Inspection Report"
+     ]
+    }
+   },
+   {
+    "type": "strip",
+    "fields": [
+     {
+      "id": "cvCdl",
+      "label": "CDL Checked",
+      "type": "select",
+      "options": [
+       "Not Checked",
+       "Pass",
+       "Fail"
+      ],
+      "blank": true
+     },
+     {
+      "id": "cvRegIns",
+      "label": "Registration and Insurance",
+      "type": "select",
+      "options": [
+       "Not Checked",
+       "Pass",
+       "Fail"
+      ],
+      "blank": true
+     },
+     {
+      "id": "cvBrakes",
+      "label": "Brakes",
+      "type": "select",
+      "options": [
+       "Not Checked",
+       "Pass",
+       "Fail"
+      ],
+      "blank": true
+     },
+     {
+      "id": "cvTires",
+      "label": "Tires and Wheels",
+      "type": "select",
+      "options": [
+       "Not Checked",
+       "Pass",
+       "Fail"
+      ],
+      "blank": true
+     }
+    ],
+    "when": {
+     "field": "teuType",
+     "is": [
+      "CVE Inspection Report"
+     ]
+    }
+   },
+   {
+    "type": "strip",
+    "fields": [
+     {
+      "id": "cvLights",
+      "label": "Lights and Signals",
+      "type": "select",
+      "options": [
+       "Not Checked",
+       "Pass",
+       "Fail"
+      ],
+      "blank": true
+     },
+     {
+      "id": "cvLoad",
+      "label": "Load Secured",
+      "type": "select",
+      "options": [
+       "Not Checked",
+       "Pass",
+       "Fail"
+      ],
+      "blank": true
+     },
+     {
+      "id": "cvPermits",
+      "label": "Weight and Permits",
+      "type": "select",
+      "options": [
+       "Not Checked",
+       "Pass",
+       "Fail"
       ],
       "blank": true
      }
@@ -5424,6 +5962,37 @@ window.PORTAL_TEMPLATES = [
     "type": "fields",
     "fields": [
      {
+      "id": "inType",
+      "label": "Incident Type",
+      "type": "select",
+      "options": [
+       "Traffic Accident",
+       "Disturbance",
+       "Domestic Dispute",
+       "Welfare Check",
+       "Property Damage",
+       "Missing Person",
+       "Suspicious Activity",
+       "Medical Emergency",
+       "Death Investigation",
+       "Noise Complaint",
+       "Animal Complaint",
+       "Other"
+      ],
+      "blank": true
+     }
+    ],
+    "when": {
+     "field": "teuType",
+     "is": [
+      "Incident Report (Non-Arrest)"
+     ]
+    }
+   },
+   {
+    "type": "fields",
+    "fields": [
+     {
       "id": "inCall",
       "label": "Call Type",
       "type": "text",
@@ -5481,18 +6050,6 @@ window.PORTAL_TEMPLATES = [
     }
    },
    {
-    "type": "longtext",
-    "id": "inSummary",
-    "title": "SUMMARY OF INCIDENT",
-    "maxLength": 2000,
-    "when": {
-     "field": "teuType",
-     "is": [
-      "Incident Report (Non-Arrest)"
-     ]
-    }
-   },
-   {
     "type": "fields",
     "fields": [
      {
@@ -5515,6 +6072,23 @@ window.PORTAL_TEMPLATES = [
      "field": "teuType",
      "is": [
       "Incident Report (Non-Arrest)"
+     ]
+    }
+   },
+   {
+    "type": "fields",
+    "fields": [
+     {
+      "id": "inInjLoc",
+      "label": "Where is the injury?",
+      "type": "text",
+      "placeholder": "Left arm"
+     }
+    ],
+    "when": {
+     "field": "inInj",
+     "is": [
+      "Yes"
      ]
     }
    },
@@ -5567,9 +6141,45 @@ window.PORTAL_TEMPLATES = [
      {
       "topic": "Weapon",
       "standard": ""
+     },
+     {
+      "topic": "Fingerprints",
+      "standard": ""
+     },
+     {
+      "topic": "From Person",
+      "standard": ""
+     },
+     {
+      "topic": "From Vehicle",
+      "standard": ""
      }
     ],
     "display": "selected",
+    "when": {
+     "field": "teuType",
+     "is": [
+      "Incident Report (Non-Arrest)"
+     ]
+    }
+   },
+   {
+    "type": "fields",
+    "fields": [
+     {
+      "id": "inEvidDesc",
+      "label": "Describe Evidence",
+      "type": "text",
+      "placeholder": "Store camera shows the damage happening"
+     },
+     {
+      "id": "inEvidPic",
+      "label": "Evidence Photos",
+      "type": "link",
+      "upload": true,
+      "placeholder": "https://…"
+     }
+    ],
     "when": {
      "field": "teuType",
      "is": [
@@ -5638,6 +6248,35 @@ window.PORTAL_TEMPLATES = [
       ],
       "required": true,
       "blank": true
+     }
+    ],
+    "when": {
+     "field": "teuType",
+     "is": [
+      "Bicycle Patrol Unit Report"
+     ]
+    }
+   },
+   {
+    "type": "strip",
+    "fields": [
+     {
+      "id": "bpArea",
+      "label": "Patrol Area",
+      "type": "text",
+      "placeholder": "Vespucci Beach boardwalk"
+     },
+     {
+      "id": "bpDur",
+      "label": "Time on Patrol",
+      "type": "text",
+      "placeholder": "1 hour"
+     },
+     {
+      "id": "bpContacts",
+      "label": "Contacts and Stops Made",
+      "type": "text",
+      "placeholder": "Two contacts and one warning"
      }
     ],
     "when": {
@@ -6075,6 +6714,3210 @@ window.PORTAL_TEMPLATES = [
       "Bicycle Patrol Unit Report"
      ]
     }
+   },
+   {
+    "type": "text",
+    "style": "heading",
+    "text": "Collision Details",
+    "when": {
+     "field": "teuType",
+     "is": [
+      "Motor Vehicle Accident Report"
+     ]
+    }
+   },
+   {
+    "type": "fields",
+    "fields": [
+     {
+      "id": "mvCollision",
+      "label": "Type of Collision",
+      "type": "select",
+      "options": [
+       "Rear End",
+       "Head-on",
+       "Sideswipe",
+       "Broadside (T-bone)",
+       "Hit Object",
+       "Overturned",
+       "Vehicle vs Pedestrian",
+       "Vehicle vs Bicycle",
+       "Other"
+      ],
+      "blank": true,
+      "required": true
+     },
+     {
+      "id": "mvCause",
+      "label": "Primary Collision Factor",
+      "type": "select",
+      "options": [
+       "Unsafe Speed",
+       "Following Too Closely",
+       "Failure to Yield",
+       "Ran Red Light / Stop Sign",
+       "Unsafe Lane Change",
+       "Improper Turn",
+       "Driving Under the Influence",
+       "Distracted Driving",
+       "Wrong Side of Road",
+       "Mechanical Failure",
+       "Unknown",
+       "Other"
+      ],
+      "blank": true
+     }
+    ],
+    "when": {
+     "field": "teuType",
+     "is": [
+      "Motor Vehicle Accident Report"
+     ]
+    }
+   },
+   {
+    "type": "strip",
+    "fields": [
+     {
+      "id": "mvInjured",
+      "label": "Number Injured",
+      "type": "number",
+      "placeholder": "0"
+     },
+     {
+      "id": "mvKilled",
+      "label": "Number of Fatalities",
+      "type": "number",
+      "placeholder": "0"
+     },
+     {
+      "id": "mvHitRun",
+      "label": "Hit and Run?",
+      "type": "select",
+      "options": [
+       "Yes",
+       "No"
+      ],
+      "blank": true
+     },
+     {
+      "id": "mvCam",
+      "label": "Bodycam Active",
+      "type": "select",
+      "options": [
+       "Yes",
+       "No"
+      ],
+      "blank": true
+     }
+    ],
+    "when": {
+     "field": "teuType",
+     "is": [
+      "Motor Vehicle Accident Report"
+     ]
+    }
+   },
+   {
+    "type": "fields",
+    "fields": [
+     {
+      "id": "mvLight",
+      "label": "Lighting",
+      "type": "select",
+      "options": [
+       "Daylight",
+       "Dusk / Dawn",
+       "Dark, Street Lights On",
+       "Dark, No Street Lights",
+       "Dark, Street Lights Not Working"
+      ],
+      "blank": true
+     },
+     {
+      "id": "mvDevice",
+      "label": "Traffic Control Device",
+      "type": "select",
+      "options": [
+       "Signal Working",
+       "Signal Not Working",
+       "Stop Sign",
+       "Yield Sign",
+       "Officer Directing",
+       "None"
+      ],
+      "blank": true
+     }
+    ],
+    "when": {
+     "field": "teuType",
+     "is": [
+      "Motor Vehicle Accident Report"
+     ]
+    }
+   },
+   {
+    "type": "text",
+    "style": "heading",
+    "text": "Parties Involved",
+    "when": {
+     "field": "teuType",
+     "is": [
+      "Motor Vehicle Accident Report"
+     ]
+    }
+   },
+   {
+    "type": "fields",
+    "fields": [
+     {
+      "id": "mvCount",
+      "label": "Number of Parties",
+      "type": "select",
+      "options": [
+       "1",
+       "2",
+       "3",
+       "4",
+       "5",
+       "6"
+      ],
+      "default": "2",
+      "required": true
+     }
+    ],
+    "when": {
+     "field": "teuType",
+     "is": [
+      "Motor Vehicle Accident Report"
+     ]
+    }
+   },
+   {
+    "type": "text",
+    "style": "heading",
+    "text": "Party 1",
+    "when": {
+     "field": "mvCount",
+     "is": [
+      "1",
+      "2",
+      "3",
+      "4",
+      "5",
+      "6"
+     ]
+    }
+   },
+   {
+    "type": "strip",
+    "fields": [
+     {
+      "id": "mvP1Role",
+      "label": "P1 Role",
+      "type": "select",
+      "options": [
+       "Driver",
+       "Pedestrian",
+       "Bicyclist",
+       "Parked Vehicle"
+      ],
+      "blank": true
+     },
+     {
+      "id": "mvP1Name",
+      "label": "P1 Name",
+      "type": "text",
+      "placeholder": "Phil Cantoon"
+     },
+     {
+      "id": "mvP1Id",
+      "label": "P1 State ID / DL #",
+      "type": "text",
+      "placeholder": "LS-104582"
+     },
+     {
+      "id": "mvP1Dob",
+      "label": "P1 Date of Birth",
+      "type": "text",
+      "placeholder": "04/12/1995"
+     }
+    ],
+    "when": {
+     "field": "mvCount",
+     "is": [
+      "1",
+      "2",
+      "3",
+      "4",
+      "5",
+      "6"
+     ]
+    }
+   },
+   {
+    "type": "strip",
+    "fields": [
+     {
+      "id": "mvP1Phone",
+      "label": "P1 Phone Number",
+      "type": "text",
+      "placeholder": "555-0142"
+     },
+     {
+      "id": "mvP1Addr",
+      "label": "P1 Address",
+      "type": "text",
+      "placeholder": "1024 Grove Street"
+     },
+     {
+      "id": "mvP1Lic",
+      "label": "P1 License Status",
+      "type": "select",
+      "options": [
+       "Valid",
+       "Suspended",
+       "Revoked"
+      ],
+      "blank": true
+     }
+    ],
+    "when": {
+     "field": "mvCount",
+     "is": [
+      "1",
+      "2",
+      "3",
+      "4",
+      "5",
+      "6"
+     ]
+    }
+   },
+   {
+    "type": "fields",
+    "fields": [
+     {
+      "id": "mvP1Ins",
+      "label": "P1 Insurance Company",
+      "type": "text"
+     },
+     {
+      "id": "mvP1Pol",
+      "label": "P1 Policy Number",
+      "type": "text"
+     }
+    ],
+    "when": {
+     "field": "mvCount",
+     "is": [
+      "1",
+      "2",
+      "3",
+      "4",
+      "5",
+      "6"
+     ]
+    }
+   },
+   {
+    "type": "strip",
+    "fields": [
+     {
+      "id": "mvP1Color",
+      "label": "P1 Vehicle Color",
+      "type": "select",
+      "options": [
+       "White",
+       "Black",
+       "Silver",
+       "Gray",
+       "Red",
+       "Blue",
+       "Green",
+       "Yellow",
+       "Orange",
+       "Brown",
+       "Beige",
+       "Gold",
+       "Purple",
+       "Maroon"
+      ],
+      "blank": true
+     },
+     {
+      "id": "mvP1Make",
+      "label": "P1 Vehicle Make",
+      "type": "text",
+      "placeholder": "Bravado"
+     },
+     {
+      "id": "mvP1Model",
+      "label": "P1 Vehicle Model",
+      "type": "text",
+      "placeholder": "Buffalo"
+     },
+     {
+      "id": "mvP1Plate",
+      "label": "P1 Plate",
+      "type": "text",
+      "placeholder": "6ABC123"
+     }
+    ],
+    "when": {
+     "field": "mvCount",
+     "is": [
+      "1",
+      "2",
+      "3",
+      "4",
+      "5",
+      "6"
+     ]
+    }
+   },
+   {
+    "type": "strip",
+    "fields": [
+     {
+      "id": "mvP1Dir",
+      "label": "P1 Direction of Travel",
+      "type": "select",
+      "options": [
+       "Northbound",
+       "Eastbound",
+       "Southbound",
+       "Westbound",
+       "Stopped / Parked"
+      ],
+      "blank": true
+     },
+     {
+      "id": "mvP1Move",
+      "label": "P1 Movement Before Crash",
+      "type": "select",
+      "options": [
+       "Going Straight",
+       "Turning Left",
+       "Turning Right",
+       "Changing Lanes",
+       "Backing",
+       "Stopped in Traffic",
+       "Parked",
+       "Merging",
+       "Making a U-turn",
+       "Passing",
+       "Crossing the Road"
+      ],
+      "blank": true
+     },
+     {
+      "id": "mvP1Dmg",
+      "label": "P1 Vehicle Damage",
+      "type": "select",
+      "options": [
+       "None",
+       "Minor",
+       "Moderate",
+       "Major",
+       "Totaled"
+      ],
+      "blank": true
+     },
+     {
+      "id": "mvP1Tow",
+      "label": "P1 Towed By",
+      "type": "text",
+      "placeholder": "Los Santos Towing"
+     }
+    ],
+    "when": {
+     "field": "mvCount",
+     "is": [
+      "1",
+      "2",
+      "3",
+      "4",
+      "5",
+      "6"
+     ]
+    }
+   },
+   {
+    "type": "strip",
+    "fields": [
+     {
+      "id": "mvP1Belt",
+      "label": "P1 Seatbelt / Helmet",
+      "type": "select",
+      "options": [
+       "Used",
+       "Not Used",
+       "Unknown"
+      ],
+      "blank": true
+     },
+     {
+      "id": "mvP1Sober",
+      "label": "P1 Sobriety",
+      "type": "select",
+      "options": [
+       "Had Not Been Drinking",
+       "Been Drinking, Under Influence",
+       "Been Drinking, Not Impaired",
+       "Drugs Suspected",
+       "Not Tested"
+      ],
+      "blank": true
+     },
+     {
+      "id": "mvP1Inj",
+      "label": "P1 Injury",
+      "type": "select",
+      "options": [
+       "None",
+       "Complaint of Pain",
+       "Minor",
+       "Serious",
+       "Fatal"
+      ],
+      "blank": true
+     },
+     {
+      "id": "mvP1Cite",
+      "label": "P1 Citation / Violation",
+      "type": "text",
+      "placeholder": "Following too closely"
+     }
+    ],
+    "when": {
+     "field": "mvCount",
+     "is": [
+      "1",
+      "2",
+      "3",
+      "4",
+      "5",
+      "6"
+     ]
+    }
+   },
+   {
+    "type": "fields",
+    "fields": [
+     {
+      "id": "mvP1Stmt",
+      "label": "P1 Statement",
+      "type": "text",
+      "placeholder": "I was stopped at the light when I was hit from behind."
+     }
+    ],
+    "when": {
+     "field": "mvCount",
+     "is": [
+      "1",
+      "2",
+      "3",
+      "4",
+      "5",
+      "6"
+     ]
+    }
+   },
+   {
+    "type": "fields",
+    "fields": [
+     {
+      "id": "mvP1Pic",
+      "label": "P1 Damage Photos",
+      "type": "link",
+      "upload": true,
+      "placeholder": "https://…"
+     }
+    ],
+    "when": {
+     "field": "mvCount",
+     "is": [
+      "1",
+      "2",
+      "3",
+      "4",
+      "5",
+      "6"
+     ]
+    }
+   },
+   {
+    "type": "text",
+    "style": "heading",
+    "text": "Party 2",
+    "when": {
+     "field": "mvCount",
+     "is": [
+      "2",
+      "3",
+      "4",
+      "5",
+      "6"
+     ]
+    }
+   },
+   {
+    "type": "strip",
+    "fields": [
+     {
+      "id": "mvP2Role",
+      "label": "P2 Role",
+      "type": "select",
+      "options": [
+       "Driver",
+       "Pedestrian",
+       "Bicyclist",
+       "Parked Vehicle"
+      ],
+      "blank": true
+     },
+     {
+      "id": "mvP2Name",
+      "label": "P2 Name",
+      "type": "text",
+      "placeholder": "Phil Cantoon"
+     },
+     {
+      "id": "mvP2Id",
+      "label": "P2 State ID / DL #",
+      "type": "text",
+      "placeholder": "LS-104582"
+     },
+     {
+      "id": "mvP2Dob",
+      "label": "P2 Date of Birth",
+      "type": "text",
+      "placeholder": "04/12/1995"
+     }
+    ],
+    "when": {
+     "field": "mvCount",
+     "is": [
+      "2",
+      "3",
+      "4",
+      "5",
+      "6"
+     ]
+    }
+   },
+   {
+    "type": "strip",
+    "fields": [
+     {
+      "id": "mvP2Phone",
+      "label": "P2 Phone Number",
+      "type": "text",
+      "placeholder": "555-0142"
+     },
+     {
+      "id": "mvP2Addr",
+      "label": "P2 Address",
+      "type": "text",
+      "placeholder": "1024 Grove Street"
+     },
+     {
+      "id": "mvP2Lic",
+      "label": "P2 License Status",
+      "type": "select",
+      "options": [
+       "Valid",
+       "Suspended",
+       "Revoked"
+      ],
+      "blank": true
+     }
+    ],
+    "when": {
+     "field": "mvCount",
+     "is": [
+      "2",
+      "3",
+      "4",
+      "5",
+      "6"
+     ]
+    }
+   },
+   {
+    "type": "fields",
+    "fields": [
+     {
+      "id": "mvP2Ins",
+      "label": "P2 Insurance Company",
+      "type": "text"
+     },
+     {
+      "id": "mvP2Pol",
+      "label": "P2 Policy Number",
+      "type": "text"
+     }
+    ],
+    "when": {
+     "field": "mvCount",
+     "is": [
+      "2",
+      "3",
+      "4",
+      "5",
+      "6"
+     ]
+    }
+   },
+   {
+    "type": "strip",
+    "fields": [
+     {
+      "id": "mvP2Color",
+      "label": "P2 Vehicle Color",
+      "type": "select",
+      "options": [
+       "White",
+       "Black",
+       "Silver",
+       "Gray",
+       "Red",
+       "Blue",
+       "Green",
+       "Yellow",
+       "Orange",
+       "Brown",
+       "Beige",
+       "Gold",
+       "Purple",
+       "Maroon"
+      ],
+      "blank": true
+     },
+     {
+      "id": "mvP2Make",
+      "label": "P2 Vehicle Make",
+      "type": "text",
+      "placeholder": "Bravado"
+     },
+     {
+      "id": "mvP2Model",
+      "label": "P2 Vehicle Model",
+      "type": "text",
+      "placeholder": "Buffalo"
+     },
+     {
+      "id": "mvP2Plate",
+      "label": "P2 Plate",
+      "type": "text",
+      "placeholder": "6ABC123"
+     }
+    ],
+    "when": {
+     "field": "mvCount",
+     "is": [
+      "2",
+      "3",
+      "4",
+      "5",
+      "6"
+     ]
+    }
+   },
+   {
+    "type": "strip",
+    "fields": [
+     {
+      "id": "mvP2Dir",
+      "label": "P2 Direction of Travel",
+      "type": "select",
+      "options": [
+       "Northbound",
+       "Eastbound",
+       "Southbound",
+       "Westbound",
+       "Stopped / Parked"
+      ],
+      "blank": true
+     },
+     {
+      "id": "mvP2Move",
+      "label": "P2 Movement Before Crash",
+      "type": "select",
+      "options": [
+       "Going Straight",
+       "Turning Left",
+       "Turning Right",
+       "Changing Lanes",
+       "Backing",
+       "Stopped in Traffic",
+       "Parked",
+       "Merging",
+       "Making a U-turn",
+       "Passing",
+       "Crossing the Road"
+      ],
+      "blank": true
+     },
+     {
+      "id": "mvP2Dmg",
+      "label": "P2 Vehicle Damage",
+      "type": "select",
+      "options": [
+       "None",
+       "Minor",
+       "Moderate",
+       "Major",
+       "Totaled"
+      ],
+      "blank": true
+     },
+     {
+      "id": "mvP2Tow",
+      "label": "P2 Towed By",
+      "type": "text",
+      "placeholder": "Los Santos Towing"
+     }
+    ],
+    "when": {
+     "field": "mvCount",
+     "is": [
+      "2",
+      "3",
+      "4",
+      "5",
+      "6"
+     ]
+    }
+   },
+   {
+    "type": "strip",
+    "fields": [
+     {
+      "id": "mvP2Belt",
+      "label": "P2 Seatbelt / Helmet",
+      "type": "select",
+      "options": [
+       "Used",
+       "Not Used",
+       "Unknown"
+      ],
+      "blank": true
+     },
+     {
+      "id": "mvP2Sober",
+      "label": "P2 Sobriety",
+      "type": "select",
+      "options": [
+       "Had Not Been Drinking",
+       "Been Drinking, Under Influence",
+       "Been Drinking, Not Impaired",
+       "Drugs Suspected",
+       "Not Tested"
+      ],
+      "blank": true
+     },
+     {
+      "id": "mvP2Inj",
+      "label": "P2 Injury",
+      "type": "select",
+      "options": [
+       "None",
+       "Complaint of Pain",
+       "Minor",
+       "Serious",
+       "Fatal"
+      ],
+      "blank": true
+     },
+     {
+      "id": "mvP2Cite",
+      "label": "P2 Citation / Violation",
+      "type": "text",
+      "placeholder": "Following too closely"
+     }
+    ],
+    "when": {
+     "field": "mvCount",
+     "is": [
+      "2",
+      "3",
+      "4",
+      "5",
+      "6"
+     ]
+    }
+   },
+   {
+    "type": "fields",
+    "fields": [
+     {
+      "id": "mvP2Stmt",
+      "label": "P2 Statement",
+      "type": "text",
+      "placeholder": "I was stopped at the light when I was hit from behind."
+     }
+    ],
+    "when": {
+     "field": "mvCount",
+     "is": [
+      "2",
+      "3",
+      "4",
+      "5",
+      "6"
+     ]
+    }
+   },
+   {
+    "type": "fields",
+    "fields": [
+     {
+      "id": "mvP2Pic",
+      "label": "P2 Damage Photos",
+      "type": "link",
+      "upload": true,
+      "placeholder": "https://…"
+     }
+    ],
+    "when": {
+     "field": "mvCount",
+     "is": [
+      "2",
+      "3",
+      "4",
+      "5",
+      "6"
+     ]
+    }
+   },
+   {
+    "type": "text",
+    "style": "heading",
+    "text": "Party 3",
+    "when": {
+     "field": "mvCount",
+     "is": [
+      "3",
+      "4",
+      "5",
+      "6"
+     ]
+    }
+   },
+   {
+    "type": "strip",
+    "fields": [
+     {
+      "id": "mvP3Role",
+      "label": "P3 Role",
+      "type": "select",
+      "options": [
+       "Driver",
+       "Pedestrian",
+       "Bicyclist",
+       "Parked Vehicle"
+      ],
+      "blank": true
+     },
+     {
+      "id": "mvP3Name",
+      "label": "P3 Name",
+      "type": "text",
+      "placeholder": "Phil Cantoon"
+     },
+     {
+      "id": "mvP3Id",
+      "label": "P3 State ID / DL #",
+      "type": "text",
+      "placeholder": "LS-104582"
+     },
+     {
+      "id": "mvP3Dob",
+      "label": "P3 Date of Birth",
+      "type": "text",
+      "placeholder": "04/12/1995"
+     }
+    ],
+    "when": {
+     "field": "mvCount",
+     "is": [
+      "3",
+      "4",
+      "5",
+      "6"
+     ]
+    }
+   },
+   {
+    "type": "strip",
+    "fields": [
+     {
+      "id": "mvP3Phone",
+      "label": "P3 Phone Number",
+      "type": "text",
+      "placeholder": "555-0142"
+     },
+     {
+      "id": "mvP3Addr",
+      "label": "P3 Address",
+      "type": "text",
+      "placeholder": "1024 Grove Street"
+     },
+     {
+      "id": "mvP3Lic",
+      "label": "P3 License Status",
+      "type": "select",
+      "options": [
+       "Valid",
+       "Suspended",
+       "Revoked"
+      ],
+      "blank": true
+     }
+    ],
+    "when": {
+     "field": "mvCount",
+     "is": [
+      "3",
+      "4",
+      "5",
+      "6"
+     ]
+    }
+   },
+   {
+    "type": "fields",
+    "fields": [
+     {
+      "id": "mvP3Ins",
+      "label": "P3 Insurance Company",
+      "type": "text"
+     },
+     {
+      "id": "mvP3Pol",
+      "label": "P3 Policy Number",
+      "type": "text"
+     }
+    ],
+    "when": {
+     "field": "mvCount",
+     "is": [
+      "3",
+      "4",
+      "5",
+      "6"
+     ]
+    }
+   },
+   {
+    "type": "strip",
+    "fields": [
+     {
+      "id": "mvP3Color",
+      "label": "P3 Vehicle Color",
+      "type": "select",
+      "options": [
+       "White",
+       "Black",
+       "Silver",
+       "Gray",
+       "Red",
+       "Blue",
+       "Green",
+       "Yellow",
+       "Orange",
+       "Brown",
+       "Beige",
+       "Gold",
+       "Purple",
+       "Maroon"
+      ],
+      "blank": true
+     },
+     {
+      "id": "mvP3Make",
+      "label": "P3 Vehicle Make",
+      "type": "text",
+      "placeholder": "Bravado"
+     },
+     {
+      "id": "mvP3Model",
+      "label": "P3 Vehicle Model",
+      "type": "text",
+      "placeholder": "Buffalo"
+     },
+     {
+      "id": "mvP3Plate",
+      "label": "P3 Plate",
+      "type": "text",
+      "placeholder": "6ABC123"
+     }
+    ],
+    "when": {
+     "field": "mvCount",
+     "is": [
+      "3",
+      "4",
+      "5",
+      "6"
+     ]
+    }
+   },
+   {
+    "type": "strip",
+    "fields": [
+     {
+      "id": "mvP3Dir",
+      "label": "P3 Direction of Travel",
+      "type": "select",
+      "options": [
+       "Northbound",
+       "Eastbound",
+       "Southbound",
+       "Westbound",
+       "Stopped / Parked"
+      ],
+      "blank": true
+     },
+     {
+      "id": "mvP3Move",
+      "label": "P3 Movement Before Crash",
+      "type": "select",
+      "options": [
+       "Going Straight",
+       "Turning Left",
+       "Turning Right",
+       "Changing Lanes",
+       "Backing",
+       "Stopped in Traffic",
+       "Parked",
+       "Merging",
+       "Making a U-turn",
+       "Passing",
+       "Crossing the Road"
+      ],
+      "blank": true
+     },
+     {
+      "id": "mvP3Dmg",
+      "label": "P3 Vehicle Damage",
+      "type": "select",
+      "options": [
+       "None",
+       "Minor",
+       "Moderate",
+       "Major",
+       "Totaled"
+      ],
+      "blank": true
+     },
+     {
+      "id": "mvP3Tow",
+      "label": "P3 Towed By",
+      "type": "text",
+      "placeholder": "Los Santos Towing"
+     }
+    ],
+    "when": {
+     "field": "mvCount",
+     "is": [
+      "3",
+      "4",
+      "5",
+      "6"
+     ]
+    }
+   },
+   {
+    "type": "strip",
+    "fields": [
+     {
+      "id": "mvP3Belt",
+      "label": "P3 Seatbelt / Helmet",
+      "type": "select",
+      "options": [
+       "Used",
+       "Not Used",
+       "Unknown"
+      ],
+      "blank": true
+     },
+     {
+      "id": "mvP3Sober",
+      "label": "P3 Sobriety",
+      "type": "select",
+      "options": [
+       "Had Not Been Drinking",
+       "Been Drinking, Under Influence",
+       "Been Drinking, Not Impaired",
+       "Drugs Suspected",
+       "Not Tested"
+      ],
+      "blank": true
+     },
+     {
+      "id": "mvP3Inj",
+      "label": "P3 Injury",
+      "type": "select",
+      "options": [
+       "None",
+       "Complaint of Pain",
+       "Minor",
+       "Serious",
+       "Fatal"
+      ],
+      "blank": true
+     },
+     {
+      "id": "mvP3Cite",
+      "label": "P3 Citation / Violation",
+      "type": "text",
+      "placeholder": "Following too closely"
+     }
+    ],
+    "when": {
+     "field": "mvCount",
+     "is": [
+      "3",
+      "4",
+      "5",
+      "6"
+     ]
+    }
+   },
+   {
+    "type": "fields",
+    "fields": [
+     {
+      "id": "mvP3Stmt",
+      "label": "P3 Statement",
+      "type": "text",
+      "placeholder": "I was stopped at the light when I was hit from behind."
+     }
+    ],
+    "when": {
+     "field": "mvCount",
+     "is": [
+      "3",
+      "4",
+      "5",
+      "6"
+     ]
+    }
+   },
+   {
+    "type": "fields",
+    "fields": [
+     {
+      "id": "mvP3Pic",
+      "label": "P3 Damage Photos",
+      "type": "link",
+      "upload": true,
+      "placeholder": "https://…"
+     }
+    ],
+    "when": {
+     "field": "mvCount",
+     "is": [
+      "3",
+      "4",
+      "5",
+      "6"
+     ]
+    }
+   },
+   {
+    "type": "text",
+    "style": "heading",
+    "text": "Party 4",
+    "when": {
+     "field": "mvCount",
+     "is": [
+      "4",
+      "5",
+      "6"
+     ]
+    }
+   },
+   {
+    "type": "strip",
+    "fields": [
+     {
+      "id": "mvP4Role",
+      "label": "P4 Role",
+      "type": "select",
+      "options": [
+       "Driver",
+       "Pedestrian",
+       "Bicyclist",
+       "Parked Vehicle"
+      ],
+      "blank": true
+     },
+     {
+      "id": "mvP4Name",
+      "label": "P4 Name",
+      "type": "text",
+      "placeholder": "Phil Cantoon"
+     },
+     {
+      "id": "mvP4Id",
+      "label": "P4 State ID / DL #",
+      "type": "text",
+      "placeholder": "LS-104582"
+     },
+     {
+      "id": "mvP4Dob",
+      "label": "P4 Date of Birth",
+      "type": "text",
+      "placeholder": "04/12/1995"
+     }
+    ],
+    "when": {
+     "field": "mvCount",
+     "is": [
+      "4",
+      "5",
+      "6"
+     ]
+    }
+   },
+   {
+    "type": "strip",
+    "fields": [
+     {
+      "id": "mvP4Phone",
+      "label": "P4 Phone Number",
+      "type": "text",
+      "placeholder": "555-0142"
+     },
+     {
+      "id": "mvP4Addr",
+      "label": "P4 Address",
+      "type": "text",
+      "placeholder": "1024 Grove Street"
+     },
+     {
+      "id": "mvP4Lic",
+      "label": "P4 License Status",
+      "type": "select",
+      "options": [
+       "Valid",
+       "Suspended",
+       "Revoked"
+      ],
+      "blank": true
+     }
+    ],
+    "when": {
+     "field": "mvCount",
+     "is": [
+      "4",
+      "5",
+      "6"
+     ]
+    }
+   },
+   {
+    "type": "fields",
+    "fields": [
+     {
+      "id": "mvP4Ins",
+      "label": "P4 Insurance Company",
+      "type": "text"
+     },
+     {
+      "id": "mvP4Pol",
+      "label": "P4 Policy Number",
+      "type": "text"
+     }
+    ],
+    "when": {
+     "field": "mvCount",
+     "is": [
+      "4",
+      "5",
+      "6"
+     ]
+    }
+   },
+   {
+    "type": "strip",
+    "fields": [
+     {
+      "id": "mvP4Color",
+      "label": "P4 Vehicle Color",
+      "type": "select",
+      "options": [
+       "White",
+       "Black",
+       "Silver",
+       "Gray",
+       "Red",
+       "Blue",
+       "Green",
+       "Yellow",
+       "Orange",
+       "Brown",
+       "Beige",
+       "Gold",
+       "Purple",
+       "Maroon"
+      ],
+      "blank": true
+     },
+     {
+      "id": "mvP4Make",
+      "label": "P4 Vehicle Make",
+      "type": "text",
+      "placeholder": "Bravado"
+     },
+     {
+      "id": "mvP4Model",
+      "label": "P4 Vehicle Model",
+      "type": "text",
+      "placeholder": "Buffalo"
+     },
+     {
+      "id": "mvP4Plate",
+      "label": "P4 Plate",
+      "type": "text",
+      "placeholder": "6ABC123"
+     }
+    ],
+    "when": {
+     "field": "mvCount",
+     "is": [
+      "4",
+      "5",
+      "6"
+     ]
+    }
+   },
+   {
+    "type": "strip",
+    "fields": [
+     {
+      "id": "mvP4Dir",
+      "label": "P4 Direction of Travel",
+      "type": "select",
+      "options": [
+       "Northbound",
+       "Eastbound",
+       "Southbound",
+       "Westbound",
+       "Stopped / Parked"
+      ],
+      "blank": true
+     },
+     {
+      "id": "mvP4Move",
+      "label": "P4 Movement Before Crash",
+      "type": "select",
+      "options": [
+       "Going Straight",
+       "Turning Left",
+       "Turning Right",
+       "Changing Lanes",
+       "Backing",
+       "Stopped in Traffic",
+       "Parked",
+       "Merging",
+       "Making a U-turn",
+       "Passing",
+       "Crossing the Road"
+      ],
+      "blank": true
+     },
+     {
+      "id": "mvP4Dmg",
+      "label": "P4 Vehicle Damage",
+      "type": "select",
+      "options": [
+       "None",
+       "Minor",
+       "Moderate",
+       "Major",
+       "Totaled"
+      ],
+      "blank": true
+     },
+     {
+      "id": "mvP4Tow",
+      "label": "P4 Towed By",
+      "type": "text",
+      "placeholder": "Los Santos Towing"
+     }
+    ],
+    "when": {
+     "field": "mvCount",
+     "is": [
+      "4",
+      "5",
+      "6"
+     ]
+    }
+   },
+   {
+    "type": "strip",
+    "fields": [
+     {
+      "id": "mvP4Belt",
+      "label": "P4 Seatbelt / Helmet",
+      "type": "select",
+      "options": [
+       "Used",
+       "Not Used",
+       "Unknown"
+      ],
+      "blank": true
+     },
+     {
+      "id": "mvP4Sober",
+      "label": "P4 Sobriety",
+      "type": "select",
+      "options": [
+       "Had Not Been Drinking",
+       "Been Drinking, Under Influence",
+       "Been Drinking, Not Impaired",
+       "Drugs Suspected",
+       "Not Tested"
+      ],
+      "blank": true
+     },
+     {
+      "id": "mvP4Inj",
+      "label": "P4 Injury",
+      "type": "select",
+      "options": [
+       "None",
+       "Complaint of Pain",
+       "Minor",
+       "Serious",
+       "Fatal"
+      ],
+      "blank": true
+     },
+     {
+      "id": "mvP4Cite",
+      "label": "P4 Citation / Violation",
+      "type": "text",
+      "placeholder": "Following too closely"
+     }
+    ],
+    "when": {
+     "field": "mvCount",
+     "is": [
+      "4",
+      "5",
+      "6"
+     ]
+    }
+   },
+   {
+    "type": "fields",
+    "fields": [
+     {
+      "id": "mvP4Stmt",
+      "label": "P4 Statement",
+      "type": "text",
+      "placeholder": "I was stopped at the light when I was hit from behind."
+     }
+    ],
+    "when": {
+     "field": "mvCount",
+     "is": [
+      "4",
+      "5",
+      "6"
+     ]
+    }
+   },
+   {
+    "type": "fields",
+    "fields": [
+     {
+      "id": "mvP4Pic",
+      "label": "P4 Damage Photos",
+      "type": "link",
+      "upload": true,
+      "placeholder": "https://…"
+     }
+    ],
+    "when": {
+     "field": "mvCount",
+     "is": [
+      "4",
+      "5",
+      "6"
+     ]
+    }
+   },
+   {
+    "type": "text",
+    "style": "heading",
+    "text": "Party 5",
+    "when": {
+     "field": "mvCount",
+     "is": [
+      "5",
+      "6"
+     ]
+    }
+   },
+   {
+    "type": "strip",
+    "fields": [
+     {
+      "id": "mvP5Role",
+      "label": "P5 Role",
+      "type": "select",
+      "options": [
+       "Driver",
+       "Pedestrian",
+       "Bicyclist",
+       "Parked Vehicle"
+      ],
+      "blank": true
+     },
+     {
+      "id": "mvP5Name",
+      "label": "P5 Name",
+      "type": "text",
+      "placeholder": "Phil Cantoon"
+     },
+     {
+      "id": "mvP5Id",
+      "label": "P5 State ID / DL #",
+      "type": "text",
+      "placeholder": "LS-104582"
+     },
+     {
+      "id": "mvP5Dob",
+      "label": "P5 Date of Birth",
+      "type": "text",
+      "placeholder": "04/12/1995"
+     }
+    ],
+    "when": {
+     "field": "mvCount",
+     "is": [
+      "5",
+      "6"
+     ]
+    }
+   },
+   {
+    "type": "strip",
+    "fields": [
+     {
+      "id": "mvP5Phone",
+      "label": "P5 Phone Number",
+      "type": "text",
+      "placeholder": "555-0142"
+     },
+     {
+      "id": "mvP5Addr",
+      "label": "P5 Address",
+      "type": "text",
+      "placeholder": "1024 Grove Street"
+     },
+     {
+      "id": "mvP5Lic",
+      "label": "P5 License Status",
+      "type": "select",
+      "options": [
+       "Valid",
+       "Suspended",
+       "Revoked"
+      ],
+      "blank": true
+     }
+    ],
+    "when": {
+     "field": "mvCount",
+     "is": [
+      "5",
+      "6"
+     ]
+    }
+   },
+   {
+    "type": "fields",
+    "fields": [
+     {
+      "id": "mvP5Ins",
+      "label": "P5 Insurance Company",
+      "type": "text"
+     },
+     {
+      "id": "mvP5Pol",
+      "label": "P5 Policy Number",
+      "type": "text"
+     }
+    ],
+    "when": {
+     "field": "mvCount",
+     "is": [
+      "5",
+      "6"
+     ]
+    }
+   },
+   {
+    "type": "strip",
+    "fields": [
+     {
+      "id": "mvP5Color",
+      "label": "P5 Vehicle Color",
+      "type": "select",
+      "options": [
+       "White",
+       "Black",
+       "Silver",
+       "Gray",
+       "Red",
+       "Blue",
+       "Green",
+       "Yellow",
+       "Orange",
+       "Brown",
+       "Beige",
+       "Gold",
+       "Purple",
+       "Maroon"
+      ],
+      "blank": true
+     },
+     {
+      "id": "mvP5Make",
+      "label": "P5 Vehicle Make",
+      "type": "text",
+      "placeholder": "Bravado"
+     },
+     {
+      "id": "mvP5Model",
+      "label": "P5 Vehicle Model",
+      "type": "text",
+      "placeholder": "Buffalo"
+     },
+     {
+      "id": "mvP5Plate",
+      "label": "P5 Plate",
+      "type": "text",
+      "placeholder": "6ABC123"
+     }
+    ],
+    "when": {
+     "field": "mvCount",
+     "is": [
+      "5",
+      "6"
+     ]
+    }
+   },
+   {
+    "type": "strip",
+    "fields": [
+     {
+      "id": "mvP5Dir",
+      "label": "P5 Direction of Travel",
+      "type": "select",
+      "options": [
+       "Northbound",
+       "Eastbound",
+       "Southbound",
+       "Westbound",
+       "Stopped / Parked"
+      ],
+      "blank": true
+     },
+     {
+      "id": "mvP5Move",
+      "label": "P5 Movement Before Crash",
+      "type": "select",
+      "options": [
+       "Going Straight",
+       "Turning Left",
+       "Turning Right",
+       "Changing Lanes",
+       "Backing",
+       "Stopped in Traffic",
+       "Parked",
+       "Merging",
+       "Making a U-turn",
+       "Passing",
+       "Crossing the Road"
+      ],
+      "blank": true
+     },
+     {
+      "id": "mvP5Dmg",
+      "label": "P5 Vehicle Damage",
+      "type": "select",
+      "options": [
+       "None",
+       "Minor",
+       "Moderate",
+       "Major",
+       "Totaled"
+      ],
+      "blank": true
+     },
+     {
+      "id": "mvP5Tow",
+      "label": "P5 Towed By",
+      "type": "text",
+      "placeholder": "Los Santos Towing"
+     }
+    ],
+    "when": {
+     "field": "mvCount",
+     "is": [
+      "5",
+      "6"
+     ]
+    }
+   },
+   {
+    "type": "strip",
+    "fields": [
+     {
+      "id": "mvP5Belt",
+      "label": "P5 Seatbelt / Helmet",
+      "type": "select",
+      "options": [
+       "Used",
+       "Not Used",
+       "Unknown"
+      ],
+      "blank": true
+     },
+     {
+      "id": "mvP5Sober",
+      "label": "P5 Sobriety",
+      "type": "select",
+      "options": [
+       "Had Not Been Drinking",
+       "Been Drinking, Under Influence",
+       "Been Drinking, Not Impaired",
+       "Drugs Suspected",
+       "Not Tested"
+      ],
+      "blank": true
+     },
+     {
+      "id": "mvP5Inj",
+      "label": "P5 Injury",
+      "type": "select",
+      "options": [
+       "None",
+       "Complaint of Pain",
+       "Minor",
+       "Serious",
+       "Fatal"
+      ],
+      "blank": true
+     },
+     {
+      "id": "mvP5Cite",
+      "label": "P5 Citation / Violation",
+      "type": "text",
+      "placeholder": "Following too closely"
+     }
+    ],
+    "when": {
+     "field": "mvCount",
+     "is": [
+      "5",
+      "6"
+     ]
+    }
+   },
+   {
+    "type": "fields",
+    "fields": [
+     {
+      "id": "mvP5Stmt",
+      "label": "P5 Statement",
+      "type": "text",
+      "placeholder": "I was stopped at the light when I was hit from behind."
+     }
+    ],
+    "when": {
+     "field": "mvCount",
+     "is": [
+      "5",
+      "6"
+     ]
+    }
+   },
+   {
+    "type": "fields",
+    "fields": [
+     {
+      "id": "mvP5Pic",
+      "label": "P5 Damage Photos",
+      "type": "link",
+      "upload": true,
+      "placeholder": "https://…"
+     }
+    ],
+    "when": {
+     "field": "mvCount",
+     "is": [
+      "5",
+      "6"
+     ]
+    }
+   },
+   {
+    "type": "text",
+    "style": "heading",
+    "text": "Party 6",
+    "when": {
+     "field": "mvCount",
+     "is": [
+      "6"
+     ]
+    }
+   },
+   {
+    "type": "strip",
+    "fields": [
+     {
+      "id": "mvP6Role",
+      "label": "P6 Role",
+      "type": "select",
+      "options": [
+       "Driver",
+       "Pedestrian",
+       "Bicyclist",
+       "Parked Vehicle"
+      ],
+      "blank": true
+     },
+     {
+      "id": "mvP6Name",
+      "label": "P6 Name",
+      "type": "text",
+      "placeholder": "Phil Cantoon"
+     },
+     {
+      "id": "mvP6Id",
+      "label": "P6 State ID / DL #",
+      "type": "text",
+      "placeholder": "LS-104582"
+     },
+     {
+      "id": "mvP6Dob",
+      "label": "P6 Date of Birth",
+      "type": "text",
+      "placeholder": "04/12/1995"
+     }
+    ],
+    "when": {
+     "field": "mvCount",
+     "is": [
+      "6"
+     ]
+    }
+   },
+   {
+    "type": "strip",
+    "fields": [
+     {
+      "id": "mvP6Phone",
+      "label": "P6 Phone Number",
+      "type": "text",
+      "placeholder": "555-0142"
+     },
+     {
+      "id": "mvP6Addr",
+      "label": "P6 Address",
+      "type": "text",
+      "placeholder": "1024 Grove Street"
+     },
+     {
+      "id": "mvP6Lic",
+      "label": "P6 License Status",
+      "type": "select",
+      "options": [
+       "Valid",
+       "Suspended",
+       "Revoked"
+      ],
+      "blank": true
+     }
+    ],
+    "when": {
+     "field": "mvCount",
+     "is": [
+      "6"
+     ]
+    }
+   },
+   {
+    "type": "fields",
+    "fields": [
+     {
+      "id": "mvP6Ins",
+      "label": "P6 Insurance Company",
+      "type": "text"
+     },
+     {
+      "id": "mvP6Pol",
+      "label": "P6 Policy Number",
+      "type": "text"
+     }
+    ],
+    "when": {
+     "field": "mvCount",
+     "is": [
+      "6"
+     ]
+    }
+   },
+   {
+    "type": "strip",
+    "fields": [
+     {
+      "id": "mvP6Color",
+      "label": "P6 Vehicle Color",
+      "type": "select",
+      "options": [
+       "White",
+       "Black",
+       "Silver",
+       "Gray",
+       "Red",
+       "Blue",
+       "Green",
+       "Yellow",
+       "Orange",
+       "Brown",
+       "Beige",
+       "Gold",
+       "Purple",
+       "Maroon"
+      ],
+      "blank": true
+     },
+     {
+      "id": "mvP6Make",
+      "label": "P6 Vehicle Make",
+      "type": "text",
+      "placeholder": "Bravado"
+     },
+     {
+      "id": "mvP6Model",
+      "label": "P6 Vehicle Model",
+      "type": "text",
+      "placeholder": "Buffalo"
+     },
+     {
+      "id": "mvP6Plate",
+      "label": "P6 Plate",
+      "type": "text",
+      "placeholder": "6ABC123"
+     }
+    ],
+    "when": {
+     "field": "mvCount",
+     "is": [
+      "6"
+     ]
+    }
+   },
+   {
+    "type": "strip",
+    "fields": [
+     {
+      "id": "mvP6Dir",
+      "label": "P6 Direction of Travel",
+      "type": "select",
+      "options": [
+       "Northbound",
+       "Eastbound",
+       "Southbound",
+       "Westbound",
+       "Stopped / Parked"
+      ],
+      "blank": true
+     },
+     {
+      "id": "mvP6Move",
+      "label": "P6 Movement Before Crash",
+      "type": "select",
+      "options": [
+       "Going Straight",
+       "Turning Left",
+       "Turning Right",
+       "Changing Lanes",
+       "Backing",
+       "Stopped in Traffic",
+       "Parked",
+       "Merging",
+       "Making a U-turn",
+       "Passing",
+       "Crossing the Road"
+      ],
+      "blank": true
+     },
+     {
+      "id": "mvP6Dmg",
+      "label": "P6 Vehicle Damage",
+      "type": "select",
+      "options": [
+       "None",
+       "Minor",
+       "Moderate",
+       "Major",
+       "Totaled"
+      ],
+      "blank": true
+     },
+     {
+      "id": "mvP6Tow",
+      "label": "P6 Towed By",
+      "type": "text",
+      "placeholder": "Los Santos Towing"
+     }
+    ],
+    "when": {
+     "field": "mvCount",
+     "is": [
+      "6"
+     ]
+    }
+   },
+   {
+    "type": "strip",
+    "fields": [
+     {
+      "id": "mvP6Belt",
+      "label": "P6 Seatbelt / Helmet",
+      "type": "select",
+      "options": [
+       "Used",
+       "Not Used",
+       "Unknown"
+      ],
+      "blank": true
+     },
+     {
+      "id": "mvP6Sober",
+      "label": "P6 Sobriety",
+      "type": "select",
+      "options": [
+       "Had Not Been Drinking",
+       "Been Drinking, Under Influence",
+       "Been Drinking, Not Impaired",
+       "Drugs Suspected",
+       "Not Tested"
+      ],
+      "blank": true
+     },
+     {
+      "id": "mvP6Inj",
+      "label": "P6 Injury",
+      "type": "select",
+      "options": [
+       "None",
+       "Complaint of Pain",
+       "Minor",
+       "Serious",
+       "Fatal"
+      ],
+      "blank": true
+     },
+     {
+      "id": "mvP6Cite",
+      "label": "P6 Citation / Violation",
+      "type": "text",
+      "placeholder": "Following too closely"
+     }
+    ],
+    "when": {
+     "field": "mvCount",
+     "is": [
+      "6"
+     ]
+    }
+   },
+   {
+    "type": "fields",
+    "fields": [
+     {
+      "id": "mvP6Stmt",
+      "label": "P6 Statement",
+      "type": "text",
+      "placeholder": "I was stopped at the light when I was hit from behind."
+     }
+    ],
+    "when": {
+     "field": "mvCount",
+     "is": [
+      "6"
+     ]
+    }
+   },
+   {
+    "type": "fields",
+    "fields": [
+     {
+      "id": "mvP6Pic",
+      "label": "P6 Damage Photos",
+      "type": "link",
+      "upload": true,
+      "placeholder": "https://…"
+     }
+    ],
+    "when": {
+     "field": "mvCount",
+     "is": [
+      "6"
+     ]
+    }
+   },
+   {
+    "type": "text",
+    "style": "heading",
+    "text": "Scene and Fault",
+    "when": {
+     "field": "teuType",
+     "is": [
+      "Motor Vehicle Accident Report"
+     ]
+    }
+   },
+   {
+    "type": "fields",
+    "fields": [
+     {
+      "id": "mvCtl",
+      "label": "Was Traffic Controlled?",
+      "type": "select",
+      "options": [
+       "Yes",
+       "No"
+      ],
+      "blank": true
+     },
+     {
+      "id": "mvReopened",
+      "label": "Roadway Cleared and Reopened?",
+      "type": "select",
+      "options": [
+       "Yes",
+       "No"
+      ],
+      "blank": true
+     }
+    ],
+    "when": {
+     "field": "teuType",
+     "is": [
+      "Motor Vehicle Accident Report"
+     ]
+    }
+   },
+   {
+    "type": "checklist",
+    "id": "mvCtlHow",
+    "title": "HOW TRAFFIC WAS CONTROLLED",
+    "colTopic": "Item",
+    "colStandard": "",
+    "colCheck": "✓",
+    "items": [
+     {
+      "topic": "Patrol Lights",
+      "standard": ""
+     },
+     {
+      "topic": "Flares",
+      "standard": ""
+     },
+     {
+      "topic": "Cones",
+      "standard": ""
+     },
+     {
+      "topic": "Officer Directing",
+      "standard": ""
+     },
+     {
+      "topic": "Lane Closure",
+      "standard": ""
+     },
+     {
+      "topic": "Full Road Closure",
+      "standard": ""
+     }
+    ],
+    "display": "selected",
+    "when": {
+     "field": "mvCtl",
+     "is": [
+      "Yes"
+     ]
+    }
+   },
+   {
+    "type": "fields",
+    "fields": [
+     {
+      "id": "mvCtlWho",
+      "label": "Who controlled traffic?",
+      "type": "text",
+      "placeholder": "L-109 Martinez"
+     }
+    ],
+    "when": {
+     "field": "mvCtl",
+     "is": [
+      "Yes"
+     ]
+    }
+   },
+   {
+    "type": "fields",
+    "fields": [
+     {
+      "id": "mvCtlWhy",
+      "label": "Why was traffic not controlled?",
+      "type": "text",
+      "placeholder": "Single officer on scene"
+     }
+    ],
+    "when": {
+     "field": "mvCtl",
+     "is": [
+      "No"
+     ]
+    }
+   },
+   {
+    "type": "checklist",
+    "id": "mvScene",
+    "title": "ALSO ON SCENE",
+    "colTopic": "Item",
+    "colStandard": "",
+    "colCheck": "✓",
+    "items": [
+     {
+      "topic": "EMS",
+      "standard": ""
+     },
+     {
+      "topic": "Fire",
+      "standard": ""
+     },
+     {
+      "topic": "Tow",
+      "standard": ""
+     },
+     {
+      "topic": "Public Works",
+      "standard": ""
+     },
+     {
+      "topic": "Coroner",
+      "standard": ""
+     }
+    ],
+    "display": "selected",
+    "when": {
+     "field": "teuType",
+     "is": [
+      "Motor Vehicle Accident Report"
+     ]
+    }
+   },
+   {
+    "type": "longtext",
+    "id": "mvWitness",
+    "title": "WITNESSES / PASSENGERS",
+    "maxLength": 2000,
+    "when": {
+     "field": "teuType",
+     "is": [
+      "Motor Vehicle Accident Report"
+     ]
+    },
+    "hint": "Name, contact and what they saw."
+   },
+   {
+    "type": "fields",
+    "fields": [
+     {
+      "id": "mvOther",
+      "label": "Other Property Damaged",
+      "type": "text",
+      "placeholder": "Street light pole bent"
+     }
+    ],
+    "when": {
+     "field": "teuType",
+     "is": [
+      "Motor Vehicle Accident Report"
+     ]
+    }
+   },
+   {
+    "type": "fields",
+    "fields": [
+     {
+      "id": "mvScenePic",
+      "label": "Scene Photos",
+      "type": "link",
+      "upload": true,
+      "placeholder": "https://…"
+     }
+    ],
+    "when": {
+     "field": "teuType",
+     "is": [
+      "Motor Vehicle Accident Report"
+     ]
+    }
+   },
+   {
+    "type": "fields",
+    "fields": [
+     {
+      "id": "mvFault",
+      "label": "Who Was at Fault?",
+      "type": "select",
+      "options": [
+       "Party 1",
+       "Party 2",
+       "Party 3",
+       "Party 4",
+       "Party 5",
+       "Party 6",
+       "Shared Fault",
+       "Undetermined, Needs Follow-up"
+      ],
+      "blank": true,
+      "required": true
+     }
+    ],
+    "when": {
+     "field": "teuType",
+     "is": [
+      "Motor Vehicle Accident Report"
+     ]
+    }
+   },
+   {
+    "type": "checklist",
+    "id": "mvFaultEv",
+    "title": "EVIDENCE USED TO DECIDE FAULT",
+    "colTopic": "Item",
+    "colStandard": "",
+    "colCheck": "✓",
+    "items": [
+     {
+      "topic": "Dashcam",
+      "standard": ""
+     },
+     {
+      "topic": "Bodycam",
+      "standard": ""
+     },
+     {
+      "topic": "CCTV",
+      "standard": ""
+     },
+     {
+      "topic": "Witness Statements",
+      "standard": ""
+     },
+     {
+      "topic": "Vehicle Damage",
+      "standard": ""
+     },
+     {
+      "topic": "Skid Marks / Debris",
+      "standard": ""
+     },
+     {
+      "topic": "Driver Admission",
+      "standard": ""
+     }
+    ],
+    "display": "selected",
+    "when": {
+     "field": "teuType",
+     "is": [
+      "Motor Vehicle Accident Report"
+     ]
+    }
+   },
+   {
+    "type": "longtext",
+    "id": "mvFaultHow",
+    "title": "HOW WERE THEY AT FAULT?",
+    "maxLength": 1000,
+    "when": {
+     "field": "teuType",
+     "is": [
+      "Motor Vehicle Accident Report"
+     ]
+    }
+   },
+   {
+    "type": "text",
+    "style": "heading",
+    "text": "Arrest Details",
+    "when": {
+     "field": "tsAction",
+     "is": [
+      "Arrest Made"
+     ]
+    }
+   },
+   {
+    "type": "fields",
+    "fields": [
+     {
+      "id": "tsMiranda",
+      "label": "Miranda Rights Read?",
+      "type": "select",
+      "options": [
+       "Yes",
+       "No"
+      ],
+      "blank": true
+     },
+     {
+      "id": "tsSearch",
+      "label": "Person / Vehicle Searched?",
+      "type": "select",
+      "options": [
+       "Yes",
+       "No"
+      ],
+      "blank": true
+     }
+    ],
+    "when": {
+     "field": "tsAction",
+     "is": [
+      "Arrest Made"
+     ]
+    }
+   },
+   {
+    "type": "checklist",
+    "id": "tsEvid",
+    "title": "EVIDENCE OBTAINED",
+    "colTopic": "Item",
+    "colStandard": "",
+    "colCheck": "✓",
+    "items": [
+     {
+      "topic": "From Person",
+      "standard": ""
+     },
+     {
+      "topic": "From Vehicle",
+      "standard": ""
+     },
+     {
+      "topic": "Fingerprints",
+      "standard": ""
+     },
+     {
+      "topic": "Shell Casings",
+      "standard": ""
+     },
+     {
+      "topic": "Weapon",
+      "standard": ""
+     },
+     {
+      "topic": "Narcotics",
+      "standard": ""
+     },
+     {
+      "topic": "Photos",
+      "standard": ""
+     }
+    ],
+    "display": "selected",
+    "when": {
+     "field": "tsAction",
+     "is": [
+      "Arrest Made"
+     ]
+    }
+   },
+   {
+    "type": "fields",
+    "fields": [
+     {
+      "id": "tsEvidDesc",
+      "label": "Describe Evidence",
+      "type": "text",
+      "placeholder": "Bag of narcotics in the glovebox"
+     },
+     {
+      "id": "tsCasings",
+      "label": "Number of Shell Casings",
+      "type": "number"
+     }
+    ],
+    "when": {
+     "field": "tsAction",
+     "is": [
+      "Arrest Made"
+     ]
+    }
+   },
+   {
+    "type": "text",
+    "style": "hint",
+    "text": "Arrests need a mugshot.",
+    "when": {
+     "field": "tsAction",
+     "is": [
+      "Arrest Made"
+     ]
+    }
+   },
+   {
+    "type": "fields",
+    "fields": [
+     {
+      "id": "tsMug",
+      "label": "Mugshot",
+      "type": "link",
+      "upload": true,
+      "placeholder": "https://…"
+     },
+     {
+      "id": "tsEvidPic",
+      "label": "Evidence Photos",
+      "type": "link",
+      "upload": true,
+      "placeholder": "https://…"
+     }
+    ],
+    "when": {
+     "field": "tsAction",
+     "is": [
+      "Arrest Made"
+     ]
+    }
+   },
+   {
+    "type": "text",
+    "style": "heading",
+    "text": "Arrest Details",
+    "when": {
+     "field": "puOutcome",
+     "is": [
+      "Suspect Arrested"
+     ]
+    }
+   },
+   {
+    "type": "fields",
+    "fields": [
+     {
+      "id": "puMiranda",
+      "label": "Miranda Rights Read?",
+      "type": "select",
+      "options": [
+       "Yes",
+       "No"
+      ],
+      "blank": true
+     },
+     {
+      "id": "puSearch",
+      "label": "Person / Vehicle Searched?",
+      "type": "select",
+      "options": [
+       "Yes",
+       "No"
+      ],
+      "blank": true
+     }
+    ],
+    "when": {
+     "field": "puOutcome",
+     "is": [
+      "Suspect Arrested"
+     ]
+    }
+   },
+   {
+    "type": "checklist",
+    "id": "puEvid",
+    "title": "EVIDENCE OBTAINED",
+    "colTopic": "Item",
+    "colStandard": "",
+    "colCheck": "✓",
+    "items": [
+     {
+      "topic": "From Person",
+      "standard": ""
+     },
+     {
+      "topic": "From Vehicle",
+      "standard": ""
+     },
+     {
+      "topic": "Fingerprints",
+      "standard": ""
+     },
+     {
+      "topic": "Shell Casings",
+      "standard": ""
+     },
+     {
+      "topic": "Weapon",
+      "standard": ""
+     },
+     {
+      "topic": "Narcotics",
+      "standard": ""
+     },
+     {
+      "topic": "Photos",
+      "standard": ""
+     }
+    ],
+    "display": "selected",
+    "when": {
+     "field": "puOutcome",
+     "is": [
+      "Suspect Arrested"
+     ]
+    }
+   },
+   {
+    "type": "fields",
+    "fields": [
+     {
+      "id": "puEvidDesc",
+      "label": "Describe Evidence",
+      "type": "text",
+      "placeholder": "Bag of narcotics in the glovebox"
+     },
+     {
+      "id": "puCasings",
+      "label": "Number of Shell Casings",
+      "type": "number"
+     }
+    ],
+    "when": {
+     "field": "puOutcome",
+     "is": [
+      "Suspect Arrested"
+     ]
+    }
+   },
+   {
+    "type": "text",
+    "style": "hint",
+    "text": "Arrests need a mugshot.",
+    "when": {
+     "field": "puOutcome",
+     "is": [
+      "Suspect Arrested"
+     ]
+    }
+   },
+   {
+    "type": "fields",
+    "fields": [
+     {
+      "id": "puMug",
+      "label": "Mugshot",
+      "type": "link",
+      "upload": true,
+      "placeholder": "https://…"
+     },
+     {
+      "id": "puEvidPic",
+      "label": "Evidence Photos",
+      "type": "link",
+      "upload": true,
+      "placeholder": "https://…"
+     }
+    ],
+    "when": {
+     "field": "puOutcome",
+     "is": [
+      "Suspect Arrested"
+     ]
+    }
+   },
+   {
+    "type": "text",
+    "style": "heading",
+    "text": "Arrest Details",
+    "when": {
+     "field": "duArrest",
+     "is": [
+      "Yes"
+     ]
+    }
+   },
+   {
+    "type": "fields",
+    "fields": [
+     {
+      "id": "duMiranda",
+      "label": "Miranda Rights Read?",
+      "type": "select",
+      "options": [
+       "Yes",
+       "No"
+      ],
+      "blank": true
+     },
+     {
+      "id": "duSearch",
+      "label": "Person / Vehicle Searched?",
+      "type": "select",
+      "options": [
+       "Yes",
+       "No"
+      ],
+      "blank": true
+     }
+    ],
+    "when": {
+     "field": "duArrest",
+     "is": [
+      "Yes"
+     ]
+    }
+   },
+   {
+    "type": "checklist",
+    "id": "duEvid",
+    "title": "EVIDENCE OBTAINED",
+    "colTopic": "Item",
+    "colStandard": "",
+    "colCheck": "✓",
+    "items": [
+     {
+      "topic": "From Person",
+      "standard": ""
+     },
+     {
+      "topic": "From Vehicle",
+      "standard": ""
+     },
+     {
+      "topic": "Fingerprints",
+      "standard": ""
+     },
+     {
+      "topic": "Shell Casings",
+      "standard": ""
+     },
+     {
+      "topic": "Weapon",
+      "standard": ""
+     },
+     {
+      "topic": "Narcotics",
+      "standard": ""
+     },
+     {
+      "topic": "Photos",
+      "standard": ""
+     }
+    ],
+    "display": "selected",
+    "when": {
+     "field": "duArrest",
+     "is": [
+      "Yes"
+     ]
+    }
+   },
+   {
+    "type": "fields",
+    "fields": [
+     {
+      "id": "duEvidDesc",
+      "label": "Describe Evidence",
+      "type": "text",
+      "placeholder": "Bag of narcotics in the glovebox"
+     },
+     {
+      "id": "duCasings",
+      "label": "Number of Shell Casings",
+      "type": "number"
+     }
+    ],
+    "when": {
+     "field": "duArrest",
+     "is": [
+      "Yes"
+     ]
+    }
+   },
+   {
+    "type": "text",
+    "style": "hint",
+    "text": "Arrests need a mugshot.",
+    "when": {
+     "field": "duArrest",
+     "is": [
+      "Yes"
+     ]
+    }
+   },
+   {
+    "type": "fields",
+    "fields": [
+     {
+      "id": "duMug",
+      "label": "Mugshot",
+      "type": "link",
+      "upload": true,
+      "placeholder": "https://…"
+     },
+     {
+      "id": "duEvidPic",
+      "label": "Evidence Photos",
+      "type": "link",
+      "upload": true,
+      "placeholder": "https://…"
+     }
+    ],
+    "when": {
+     "field": "duArrest",
+     "is": [
+      "Yes"
+     ]
+    }
+   },
+   {
+    "type": "repeater",
+    "id": "teuSuspects",
+    "title": "ADDITIONAL SUSPECTS",
+    "addLabel": "+ Add Suspect",
+    "columns": [
+     {
+      "id": "name",
+      "label": "Name",
+      "type": "text"
+     },
+     {
+      "id": "sid",
+      "label": "State ID",
+      "type": "text"
+     },
+     {
+      "id": "dob",
+      "label": "DOB",
+      "type": "text"
+     }
+    ],
+    "when": {
+     "field": "teuType",
+     "is": [
+      "Traffic Stop Report",
+      "Vehicle Impound Report",
+      "Vehicle Pursuit Report",
+      "DUI Investigation Report",
+      "CVE Inspection Report",
+      "Bicycle Patrol Unit Report"
+     ]
+    }
+   },
+   {
+    "type": "text",
+    "style": "heading",
+    "text": "Use of Force and Unit Activity"
+   },
+   {
+    "type": "fields",
+    "fields": [
+     {
+      "id": "teuForce",
+      "label": "Use of Force",
+      "type": "select",
+      "options": [
+       "None",
+       "Verbal Commands",
+       "Hands-on / Physical",
+       "Taser",
+       "Baton",
+       "Less-lethal",
+       "PIT Maneuver",
+       "Spike Strips",
+       "Firearm Discharged"
+      ],
+      "blank": true
+     }
+    ],
+    "when": {
+     "field": "teuType",
+     "is": [
+      "Traffic Stop Report",
+      "Vehicle Impound Report",
+      "DUI Investigation Report",
+      "CVE Inspection Report",
+      "Incident Report (Non-Arrest)",
+      "Bicycle Patrol Unit Report",
+      "Motor Vehicle Accident Report"
+     ]
+    }
+   },
+   {
+    "type": "fields",
+    "fields": [
+     {
+      "id": "teuPitCam",
+      "label": "PIT bodycam clip link, or why there is none",
+      "type": "text",
+      "placeholder": "https://medal.tv/your-clip",
+      "required": true
+     }
+    ],
+    "when": {
+     "field": "teuForce",
+     "is": [
+      "PIT Maneuver"
+     ]
+    }
+   },
+   {
+    "type": "strip",
+    "fields": [
+     {
+      "id": "teuShots",
+      "label": "Shots Fired?",
+      "type": "select",
+      "options": [
+       "Yes",
+       "No"
+      ],
+      "blank": true
+     },
+     {
+      "id": "teuMbu",
+      "label": "MBU Report",
+      "type": "select",
+      "options": [
+       "Yes",
+       "No"
+      ],
+      "blank": true
+     },
+     {
+      "id": "teuBpu",
+      "label": "Bicycle Patrol Active",
+      "type": "select",
+      "options": [
+       "Yes",
+       "No"
+      ],
+      "blank": true
+     },
+     {
+      "id": "teuFst",
+      "label": "Field Sobriety Performed",
+      "type": "select",
+      "options": [
+       "Yes",
+       "No"
+      ],
+      "blank": true
+     }
+    ]
+   },
+   {
+    "type": "longtext",
+    "id": "teuNarr",
+    "title": "NARRATIVE",
+    "maxLength": 3000,
+    "when": {
+     "field": "teuType",
+     "is": [
+      "Traffic Stop Report",
+      "Vehicle Impound Report",
+      "DUI Investigation Report",
+      "CVE Inspection Report",
+      "Bicycle Patrol Unit Report",
+      "Motor Vehicle Accident Report"
+     ]
+    },
+    "followUp": true,
+    "hint": "What happened after that? The opening line of the report is written for you.",
+    "quick": {
+     "field": "teuType",
+     "sets": {
+      "Traffic Stop Report": [
+       "The driver cooperated.",
+       "License, registration and insurance were valid.",
+       "The driver was warned and released.",
+       "The driver signed the citation.",
+       "The driver refused to sign.",
+       "The vehicle was towed."
+      ],
+      "Vehicle Impound Report": [
+       "The vehicle was inventoried before towing.",
+       "The driver was informed of the impound.",
+       "The vehicle was released to the tow operator.",
+       "No valid driver was available.",
+       "The vehicle was blocking traffic."
+      ],
+      "Vehicle Pursuit Report": [
+       "I activated my lights and sirens.",
+       "The driver failed to stop.",
+       "I notified dispatch.",
+       "The suspect was detained without further incident.",
+       "The pursuit was ended for public safety."
+      ],
+      "DUI Investigation Report": [
+       "I smelled alcohol.",
+       "The driver had slurred speech.",
+       "Field sobriety tests were conducted.",
+       "The driver was placed under arrest.",
+       "The driver refused the breath test."
+      ],
+      "CVE Inspection Report": [
+       "The driver presented a valid CDL.",
+       "The vehicle passed inspection.",
+       "Violations were explained to the driver.",
+       "The vehicle was placed out of service.",
+       "The driver was released."
+      ],
+      "Incident Report (Non-Arrest)": [
+       "I spoke with the involved parties.",
+       "No injuries were reported.",
+       "Statements were taken.",
+       "EMS was requested.",
+       "The scene was cleared."
+      ],
+      "Bicycle Patrol Unit Report": [
+       "I conducted a proactive patrol.",
+       "I made contact with members of the public.",
+       "There were no incidents to report.",
+       "I issued verbal warnings.",
+       "The patrol ended without incident."
+      ],
+      "Motor Vehicle Accident Report": [
+       "I secured the scene.",
+       "I controlled traffic around the collision.",
+       "EMS was requested.",
+       "Statements were taken from all parties.",
+       "Vehicles were towed from the roadway.",
+       "The roadway was cleared and reopened."
+      ]
+     }
+    }
+   },
+   {
+    "type": "longtext",
+    "id": "puNarr",
+    "title": "PURSUIT NARRATIVE",
+    "maxLength": 3000,
+    "hint": "Where it started, the route, why it ended.",
+    "when": {
+     "field": "teuType",
+     "is": [
+      "Vehicle Pursuit Report"
+     ]
+    },
+    "followUp": true,
+    "quick": {
+     "field": "teuType",
+     "sets": {
+      "Vehicle Pursuit Report": [
+       "I activated my lights and sirens.",
+       "The driver failed to stop.",
+       "I notified dispatch.",
+       "The suspect was detained without further incident.",
+       "The pursuit was ended for public safety."
+      ]
+     }
+    }
+   },
+   {
+    "type": "longtext",
+    "id": "inSummary",
+    "title": "SUMMARY OF INCIDENT",
+    "maxLength": 3000,
+    "when": {
+     "field": "teuType",
+     "is": [
+      "Incident Report (Non-Arrest)"
+     ]
+    },
+    "followUp": true,
+    "quick": {
+     "field": "teuType",
+     "sets": {
+      "Incident Report (Non-Arrest)": [
+       "I spoke with the involved parties.",
+       "No injuries were reported.",
+       "Statements were taken.",
+       "EMS was requested.",
+       "The scene was cleared."
+      ]
+     }
+    }
+   },
+   {
+    "type": "text",
+    "style": "heading",
+    "text": "Footage and Proof"
+   },
+   {
+    "type": "repeater",
+    "id": "teuFootage",
+    "title": "BODYCAM AND DASHCAM CLIPS",
+    "addLabel": "+ Add Clip",
+    "columns": [
+     {
+      "id": "kind",
+      "label": "Footage From",
+      "type": "select",
+      "options": [
+       "Bodycam",
+       "Dashcam",
+       "Air Unit",
+       "CCTV / Store Camera",
+       "Witness Video",
+       "Other"
+      ],
+      "blank": true
+     },
+     {
+      "id": "url",
+      "label": "Clip Link (Medal, Streamable, YouTube)",
+      "type": "text",
+      "placeholder": "https://medal.tv/your-clip",
+      "width": "wide"
+     }
+    ]
+   },
+   {
+    "type": "fields",
+    "fields": [
+     {
+      "id": "teuPics",
+      "label": "Pictures",
+      "type": "link",
+      "upload": true,
+      "placeholder": "https://…"
+     }
+    ]
    }
   ],
   "example": {
@@ -6100,12 +9943,18 @@ window.PORTAL_TEMPLATES = [
     "tsReason": "Speeding",
     "tsPosted": "50",
     "tsRecorded": "74",
-    "tsDevice": "Radar gun",
-    "tsCal": "Current",
+    "tsDevice": "Radar",
+    "tsCal": "Yes",
     "tsObs": "Driver was cooperative and admitted to running late for work.",
     "tsAction": "Citation Issued",
     "tsFine": "$250",
-    "tsPoints": "2"
+    "tsPoints": "2",
+    "teuDoing": "Running radar via patrol car",
+    "teuDir": "Northbound",
+    "teuPostal": "745",
+    "teuForce": "None",
+    "teuShots": "No",
+    "teuNarr": "I conducted a traffic stop. The driver cooperated and signed the citation."
    },
    "repeaters": {
     "tsCharges": [
@@ -6114,6 +9963,69 @@ window.PORTAL_TEMPLATES = [
       "count": "1"
      }
     ]
+   }
+  },
+  "textStyle": "standard",
+  "unitName": "TEU",
+  "std": {
+   "type": "teuType",
+   "officer": "teuOfficer",
+   "rank": "teuRank",
+   "badge": "teuBadge",
+   "date": "teuDate",
+   "time": "teuTime",
+   "doing": "teuDoing",
+   "units": "teuUnits",
+   "top": [
+    "teuLoc",
+    "teuDir",
+    "teuPostal"
+   ],
+   "labels": {
+    "teuLoc": "STREET / INTERSECTION"
+   },
+   "suspects": "teuSuspects",
+   "onlyYes": [
+    "teuMbu",
+    "teuBpu",
+    "teuFst"
+   ],
+   "hideIf": {
+    "teuDept": "LSPD"
+   },
+   "force": [
+    "teuForce",
+    "puForce"
+   ],
+   "pit": [
+    "teuPitCam",
+    "puPitCam"
+   ],
+   "pitDone": "puPitDone",
+   "names": [
+    "tsName",
+    "imName",
+    "puName",
+    "duName",
+    "cvDriver",
+    "bpName"
+   ],
+   "people": "inParties",
+   "narr": [
+    "teuNarr",
+    "puNarr",
+    "inSummary"
+   ],
+   "offence": "tsReason",
+   "speed": [
+    "tsRecorded",
+    "tsPosted"
+   ],
+   "parties": {
+    "type": "Motor Vehicle Accident Report",
+    "count": "mvCount",
+    "id": "mvP",
+    "fault": "mvFault"
    }
   }
  }

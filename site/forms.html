@@ -12,6 +12,7 @@
 <title>LSPD</title>
 <link rel="preconnect" href="https://fonts.googleapis.com"><link rel="preconnect" href="https://fonts.gstatic.com" crossorigin><link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&family=Orbitron:wght@600;700;800&family=Black+Ops+One&family=Rajdhani:wght@600;700&family=Saira+Condensed:wght@700;800&family=Oswald:wght@500;600;700&family=JetBrains+Mono:wght@400;500;600&display=swap" rel="stylesheet">
 <link rel="stylesheet" href="portal.css?v=202611090930">
+<link rel="stylesheet" href="teu.css?v=1">
 </head>
 <body>
 <div class="lightbar"></div>
@@ -80,7 +81,8 @@
     <aside class="fp-prev" id="fpPrev" hidden>
       <div class="fp-top"><span class="fp-dot"></span>REPORT PREVIEW<em id="fpType"></em></div>
       <pre id="fpText"></pre>
-      <div class="fp-acts"><button type="button" class="btn ghost" id="fpExample" hidden>Load example</button><button type="button" class="btn primary" id="fpCopy">Copy report</button></div>
+      <div class="fp-sign" id="fpSignBox" hidden><div class="fp-ink" id="fpInk" aria-hidden="true"></div><label><input type="checkbox" id="fpSign" checked> Add officer signature block at the end</label></div>
+      <div class="fp-acts"><button type="button" class="btn ghost" id="fpPrint" hidden>Print / PDF for court</button><button type="button" class="btn ghost" id="fpExample" hidden>Load example</button><button type="button" class="btn primary" id="fpCopy">Copy report</button></div>
     </aside>
     </div>
   </section>
@@ -90,6 +92,7 @@
 <div class="toast" id="toast"></div>
 
 <script src="forms.js?v=202612070510"></script>
+<script src="teu.js?v=1"></script>
 <script>
 const $ = id => document.getElementById(id);
 const CFG_KEY = "lspd_portal_cfg";
@@ -113,7 +116,7 @@ function go(view){
   document.querySelectorAll(".view").forEach(v=>v.classList.remove("active"));
   $(view === "home" ? "view-home" : prog ? "view-promo" : "view-form").classList.add("active");
   if(prog){ promoOpen = new Set(); promoQuery = ""; promoFilter = "all"; loadPromo(); }
-  if(view === "home"){ if(ctrl) ctrl.saveDraft(); current = null; }
+  if(view === "home"){ if(ctrl) ctrl.saveDraft(); current = null; TEULook.set(null); }
   history.replaceState(null, "", view === "home" ? location.pathname : "#" + view);
   window.scrollTo({top:0,behavior:"smooth"});
 }
@@ -330,7 +333,7 @@ function openForm(id){
   const t = editing ? null : ctrl.restoreDraft();
   if (editing && EDIT && EDIT.form === id) ctrl.load(JSON.parse(JSON.stringify(EDIT.data)));
   ctrl.fillMe();   // the signed-on officer goes in their own spot
-  drawRbHead(f); drawEdit();
+  drawRbHead(f); drawEdit(); TEULook.set(f);
   setTimeout(drawPreview, 0);
   if(t) toast("Restored your unsaved draft from " + new Date(t).toLocaleString(), "ok");
   if(!editing) setTimeout(() => sopGate(f), 0);
@@ -497,16 +500,32 @@ function drawMeter(){
 $("formMount").addEventListener("click", () => setTimeout(drawMeter, 80));
 $("rbNew").onclick = ()=>{ if(EDIT_ID) { location.href = "myreports.html"; return; } if(ctrl && confirm("Start a new report? This clears everything on this form.")) { ctrl.clear(); drawPreview(); drawMeter(); window.scrollTo({top:0,behavior:"smooth"}); } };
 
+// the finished report; the signature tick box only matters for forms that use the report standard
+function reportText(){ return ctrl.toText({ sign: $("fpSign").checked }); }
+$("fpSign").onchange = () => drawPreview();
+// court copy: prints just the report on a clean page (choose "Save as PDF" in the print window)
+$("fpPrint").onclick = () => {
+  const E = Portal.esc, fr = document.createElement("iframe"); fr.style.cssText = "position:fixed;width:0;height:0;border:0;right:0;bottom:0"; fr.title = "Court copy";
+  const ink = $("fpSign").checked ? ctrl.signer().name : "";
+  document.body.appendChild(fr); const doc = fr.contentDocument; doc.open();
+  doc.write(`<!doctype html><meta charset="utf-8"><title>${E(($("fpType").textContent || current.title) + " " + new Date().toISOString().slice(0, 10))}</title><style>@page{margin:18mm}body{font:11pt/1.5 Georgia,"Times New Roman",serif;color:#000;margin:0}header{text-align:center;border-bottom:2px solid #000;padding-bottom:8px;margin-bottom:14px}h1{font-size:15pt;margin:0;letter-spacing:.06em}p{margin:2px 0 0}pre{font:inherit;white-space:pre-wrap;overflow-wrap:anywhere;margin:0}.ink{font:26pt "Segoe Script","Brush Script MT","Snell Roundhand",cursive;margin-top:6px}</style><header><h1>LOS SANTOS POLICE DEPARTMENT</h1><p>${E(($("rbSub").textContent || "").split(" · ")[0] || current.title)} · Official Report</p></header><pre>${E(reportText())}</pre>${ink ? `<div class="ink">${E(ink)}</div>` : ""}`);
+  doc.close(); fr.contentWindow.onafterprint = () => setTimeout(() => fr.remove(), 0);
+  setTimeout(() => { fr.contentWindow.focus(); fr.contentWindow.print(); }, 60);
+};
+
 function drawPreview(){
   drawMeter();
   if(!ctrl || !current || !current.preview) return;
-  $("fpText").textContent = ctrl.toText();
+  $("fpText").textContent = reportText();
+  const std = current.textStyle === "standard"; $("fpSignBox").hidden = !std; $("fpPrint").hidden = !std;
+  if(std) $("fpInk").textContent = $("fpSign").checked ? ctrl.signer().name : "";
   const tf = current.previewType && ctrl.getValue(current.previewType); $("fpType").textContent = tf ? tf.toUpperCase() : "";
+  TEULook.draw();
 }
 ["input","change"].forEach(ev => $("formMount").addEventListener(ev, () => setTimeout(drawPreview, 0)));
 $("formMount").addEventListener("click", () => setTimeout(drawPreview, 60));
 $("fpCopy").onclick = async ()=>{
-  const text = ctrl.toText();
+  const text = reportText();
   try{ await navigator.clipboard.writeText(text); toast("Report copied.","ok"); }
   catch(e){ const r = document.createRange(); r.selectNodeContents($("fpText")); const s = getSelection(); s.removeAllRanges(); s.addRange(r); toast("Press Ctrl+C to copy the selected report.","bad"); }
 };
@@ -514,7 +533,7 @@ $("fpExample").onclick = ()=>{ if(current && current.example){ ctrl.load(JSON.pa
 $("clearBtn").onclick = ()=>{ if(confirm("Clear everything on this form?")) { ctrl.clear(); drawPreview(); drawMeter(); } };
 $("exBtn").onclick = () => $("fpExample").onclick();
 $("copyBtn").onclick = async ()=>{
-  const text = ctrl.toText();
+  const text = reportText();
   try{ await navigator.clipboard.writeText(text); toast("Copied as plain text.","ok"); }
   catch(e){
     const ta = document.createElement("textarea"); ta.value = text; document.body.appendChild(ta); ta.select();
@@ -530,7 +549,10 @@ $("theForm").addEventListener("submit", async e=>{
   btn.disabled = true; btn.textContent = "Sending…";
   try{
     if(EDIT_ID && !EDIT){ toast("Your report is still loading. Try again in a moment.", "bad"); return; }
-    const data = await Portal.post(EDIT_ID ? Object.assign(ctrl.collect(), { edit: EDIT_ID }) : ctrl.collect());
+    const body = ctrl.collect(), pics = ctrl.pictures();
+    if(EDIT_ID) body.edit = EDIT_ID;
+    if(pics.length){ body.pics = pics; btn.textContent = "Sending pictures…"; }
+    const data = await Portal.post(body);
     if(data.ok && data.edited){
       toast(data.warning ? "Saved, with a warning: " + data.warning : "Changes saved. The Discord post was updated.", data.warning ? "bad" : "ok");
       setTimeout(() => location.href = "myreports.html", data.warning ? 4500 : 1600);
@@ -577,6 +599,7 @@ function apply(cfg){
   CONFIG = cfg;
   if (Portal.setRoster) Portal.setRoster(cfg.roster || []);
   if (Portal.setRosters) Portal.setRosters(cfg.rosters || {});
+  if (Portal.setBackend) Portal.setBackend(cfg.backend);
   renderHome();
   const h = location.hash.slice(1);
   if(h) go(h);
@@ -585,7 +608,7 @@ function apply(cfg){
 // 1) this browser's last copy  2) the site's own copy (data/portal.json, instant)  3) Google, live, in the background
 let LIVE = false, SNAP_AT = 0;
 function useCfg(cfg){
-  const changed = !CONFIG || CONFIG.version !== cfg.version;
+  const changed = !CONFIG || CONFIG.version !== cfg.version || CONFIG.backend !== cfg.backend;
   const rosterChanged = !CONFIG || JSON.stringify([CONFIG.roster || [], CONFIG.rosters || {}]) !== JSON.stringify([cfg.roster || [], cfg.rosters || {}]);
   try{ localStorage.setItem(CFG_KEY, JSON.stringify(cfg)); }catch(e){}
   if(changed) apply(cfg);

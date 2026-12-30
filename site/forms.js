@@ -73,6 +73,31 @@ window.Portal = (function () {
       document.querySelectorAll("select[data-scores]").forEach(sel => { const v = sel.value; sel.innerHTML = `<option value="">${SCORES.length ? "— pick a test score —" : "— no test results in the last 30 days —"}</option>` + scoreOpts(v); sel.value = v; });
     }).catch(() => { SCORES_BUSY = false; });
   }
+  // "upload": true on a web-link box: officers can also paste, drag or pick pictures. They ride along with the
+  // report and are posted under it in Discord (needs WebApp.gs version 209+, otherwise it stays a plain link box).
+  let CAN_UPLOAD = false;
+  const setBackend = v => { CAN_UPLOAD = Number(v) >= 209; };
+  const PIC_MARK = /^\d+ pictures? attached$/, picMark = n => n ? n + (n === 1 ? " picture" : " pictures") + " attached" : "", PIC_MAX = 10;
+  const uploadOn = f => CAN_UPLOAD && f.type === "link" && !!f.upload;
+  // screenshots are resized and saved as JPEG so ten of them fit in one Discord post
+  async function shrink(file) {
+    const url = URL.createObjectURL(file);
+    try {
+      const im = new Image(); im.src = url; await im.decode();
+      let k = Math.min(1, 1600 / Math.max(im.naturalWidth, im.naturalHeight)), out = "";
+      for (let i = 0; i < 5; i++) {
+        const c = document.createElement("canvas"); c.width = Math.max(1, Math.round(im.naturalWidth * k)); c.height = Math.max(1, Math.round(im.naturalHeight * k));
+        const x = c.getContext("2d"); x.fillStyle = "#fff"; x.fillRect(0, 0, c.width, c.height); x.drawImage(im, 0, 0, c.width, c.height);
+        out = c.toDataURL("image/jpeg", .86 - i * .08); if (out.length < 1100000) break; k *= .85;
+      }
+      return out;
+    } finally { URL.revokeObjectURL(url); }
+  }
+  // unsent pictures are kept with the draft, in this browser only
+  const picDB = fn => new Promise(res => { try {
+    const r = indexedDB.open("lspd_pics", 1); r.onupgradeneeded = () => r.result.createObjectStore("p"); r.onerror = () => res(null);
+    r.onsuccess = () => { const t = r.result.transaction("p", "readwrite"), q = fn(t.objectStore("p")); t.oncomplete = () => { r.result.close(); res(q.result); }; t.onerror = t.onabort = () => { r.result.close(); res(null); }; };
+  } catch (e) { res(null); } });
   function inputHTML(f, centered) {
     const c = centered ? " c" : "";
     const ph = f.placeholder ? ` placeholder="${esc(f.placeholder)}"` : "";
@@ -94,6 +119,12 @@ window.Portal = (function () {
       case "officers":
         return `<div class="ofc${f.type === "officer" ? " single" : ""}" data-ofc="${esc(f.id)}"${f.type === "officer" ? ' data-max="1"' : ""}><input type="hidden" data-f="${esc(f.id)}"><span class="ofc-chips"></span><input type="text" class="ofc-in" data-ofcin="${esc(f.id)}" autocomplete="off" placeholder="${f.type === "officer" ? "Search the roster…" : (fieldRoster(f) || ROSTER).length ? "Search the roster or type a Discord ID…" : "Type a name or Discord ID, then Enter…"}"></div>`;
       case "link":   // a web link (bodycam clip, screenshot, document): opened from the report when it's graded
+        if (uploadOn(f)) return `<div class="up" data-up="${esc(f.id)}" role="group" aria-label="${esc(f.label)}">
+          <div class="up-drop" tabindex="0" role="textbox" aria-readonly="true" aria-label="${esc(f.label)}: click here, then press Ctrl+V to paste a picture"><span>Click here, then press <b>Ctrl+V</b> to paste a snip. <br>You can also drag a picture in.</span></div>
+          <div class="up-list"></div>
+          <div class="up-row"><button type="button" class="mini" data-uppaste>Paste snip</button><button type="button" class="mini" data-uppick>Choose file</button><input type="file" accept="image/*" multiple hidden tabindex="-1">
+          <input class="g" type="url" inputmode="url" maxlength="500" data-f="${esc(f.id)}" aria-label="${esc(f.label)}: link" placeholder="or paste a link" autocomplete="off"></div>
+          <div class="up-msg" role="status"></div></div>`;
         return `<input class="g${c}" type="url" inputmode="url" maxlength="500" data-f="${esc(f.id)}" placeholder="${esc(f.placeholder || "https://…")}" autocomplete="off">`;
       case "discord_id":
       case "number":
@@ -338,6 +369,8 @@ window.Portal = (function () {
   const hudCols = b => (b.columns || []).slice(0, 5).map(c => "minmax(0," + colW(c) + ")").join(" ") + " " + (b.check && b.check.id ? "minmax(118px,auto)" : "44px");
   function hudField(f) {
     if (f.type === "static") return `<div class="hud-field"><span class="hud-lbl">${esc(f.label)}</span><div class="hud-static">${esc(f.text || "")}</div></div>`;
+    if (f.type === "select" && f.display === "tabs") return `<div class="hud-field hud-tabbed"><span class="hud-lbl">${esc(f.label)}${req(f)}</span>
+      <div class="hud-tabs" role="group" aria-label="${esc(f.label)}">${(f.options || []).map(o => `<button type="button" data-tabfor="${esc(f.id)}" data-v="${esc(o)}" aria-pressed="false">${esc(String(o).replace(/\s*(Unit )?Report\b.*$/, "") || o)}</button>`).join("")}</div><div hidden>${inputHTML(f)}</div></div>`;
     return `<div class="hud-field"><span class="hud-lbl">${esc(String(f.label || "").replace(/:\s*$/, ""))}${req(f)}</span><div class="hud-ctl">${inputHTML(f)}</div></div>`;
   }
   // Division looks: the HUD layout with each unit's own colours, emblem and backdrop.
@@ -398,6 +431,7 @@ window.Portal = (function () {
           <header class="hud-chead"><h3>${esc(b.title)}${req(b)}</h3><span class="hud-chip" data-count="${esc(b.id)}">0 / ${b.maxLength || 1000}</span></header>
           ${b.hint ? `<div class="hud-hint">${esc(b.hint)}</div>` : ""}
           ${hasGuide(b) ? guideHTML(b) : ""}
+          ${b.quick && b.quick.sets ? `<div class="hud-quick" data-quickbox="${esc(b.id)}"></div>` : ""}
           <textarea class="g hud-ta ${(b.maxLength || 1000) <= 1500 ? "short" : ""}" data-f="${esc(b.id)}" maxlength="${b.maxLength || 1000}" placeholder="Type here…"></textarea>
         </section>`;
     }
@@ -1207,13 +1241,23 @@ window.Portal = (function () {
     // blocks with "when": { field, is: [..] } only show (and only count) while that field has one of those values
     function blockOn(b) {
       if (!b || !b.when || !b.when.field) return true;
+      // the deciding box can sit in a section that is itself hidden (e.g. "Arrest Made" on another report type): then this one is off too
+      const own = blocks.find(x => x !== b && (x.fields || []).some(f => f.id === b.when.field));
+      if (own && own.when && !blockOn(own)) return false;
       const el = q(`[data-f="${CSS.escape(b.when.field)}"]`), v = el ? el.value.trim() : "";
       return (b.when.is || []).indexOf(v) !== -1;
+    }
+    function drawTabs() {
+      qa("[data-tabfor]").forEach(t => { const el = q(`[data-f="${CSS.escape(t.dataset.tabfor)}"]`), on = !!el && el.value === t.dataset.v; t.classList.toggle("on", on); t.setAttribute("aria-pressed", on); });
+      blocks.forEach(b => { if (!b.quick || !b.quick.sets) return;
+        const box = q(`[data-quickbox="${CSS.escape(b.id)}"]`), el = q(`[data-f="${CSS.escape(b.quick.field)}"]`), k = el ? el.value : ""; if (!box || box.dataset.k === k) return;
+        box.dataset.k = k; box.innerHTML = (b.quick.sets[k] || []).map(t => `<button type="button" data-quick="${esc(b.id)}" data-t="${esc(t)}">+ ${esc(t.replace(/\.$/, ""))}</button>`).join(""); });
     }
     function applyWhen() { blocks.forEach((b, i) => { if (!b.when) return; const el = root.querySelector(`[data-b="${i}"]`); if (el) el.style.display = blockOn(b) ? "" : "none"; }); }
     const hiddenIds = () => { const ids = {}; blocks.forEach(b => { if (blockOn(b)) return; (b.fields || []).forEach(f => ids[f.id] = 1); if (b.id) ids[b.id] = 1; }); return ids; };
     function refresh() {
       applyWhen();
+      drawTabs();
       renderOfc();
       drawWhoBars();
       drawTags();
@@ -1318,6 +1362,11 @@ window.Portal = (function () {
       if (tips) { const ul = q(`[data-gtips="${CSS.escape(tips.dataset.tips)}"]`); ul.hidden = !ul.hidden; tips.classList.toggle("on", !ul.hidden); return; }
       const browse = t.closest("[data-browse]");
       if (browse) { openBrowser(repeaters.find(b => b.id === browse.dataset.browse), browse.dataset.who || ""); return; }
+      const tabB = t.closest("[data-tabfor]");
+      if (tabB) { const el = q(`[data-f="${CSS.escape(tabB.dataset.tabfor)}"]`); if (el && el.value !== tabB.dataset.v) { el.value = tabB.dataset.v; el.dispatchEvent(new Event("change", { bubbles: true })); } return; }
+      const quick = t.closest("[data-quick]");
+      if (quick) { const ta = q(`[data-f="${CSS.escape(quick.dataset.quick)}"]`), had = ta.value.trimEnd(), next = had + (had ? " " : "") + quick.dataset.t;
+        if (had.indexOf(quick.dataset.t) === -1 && next.length <= ta.maxLength) { ta.value = next; ta.dispatchEvent(new Event("input", { bubbles: true })); } return; }
       const add = t.closest("[data-add]");
       if (add) {
         const tr = addRow(repeaters.find(b => b.id === add.dataset.add));
@@ -1339,9 +1388,61 @@ window.Portal = (function () {
     root.addEventListener("change", () => { refresh(); changed(); });
 
     // ---- data ----
+    // ---- pictures (boxes with "upload": true) ----
+    const PICS = {}, SENT = {};      // PICS: waiting to be sent, SENT: how many already went out with this report (My reports → Edit)
+    const picN = id => (PICS[id] || []).length + (SENT[id] || 0), upBox = id => q(`[data-up="${CSS.escape(id)}"]`);
+    const upMsg = (id, t) => { const b = upBox(id); if (b) b.querySelector(".up-msg").textContent = t || ""; };
+    const picsLeft = () => { const hid = hiddenIds(); return PIC_MAX - Object.keys(PICS).reduce((n, k) => n + (hid[k] ? 0 : PICS[k].length), 0); };
+    function drawPics(id) {
+      const b = upBox(id); if (!b) return;
+      b.querySelector("[data-f]").dataset.pics = picN(id) || "";
+      b.classList.toggle("has", !!picN(id)); if (picN(id)) b.classList.remove("err");
+      b.querySelector(".up-list").innerHTML = (SENT[id] ? `<span class="up-sent">${SENT[id] === 1 ? "1 picture" : SENT[id] + " pictures"} already in Discord</span>` : "") +
+        (PICS[id] || []).map((p, i) => `<figure><a href="${p}" target="_blank" title="Picture ${i + 1}" data-upsee="${i}"><img src="${p}" alt="Picture ${i + 1}"></a><button type="button" data-updel="${i}" aria-label="Remove picture ${i + 1}">✕</button></figure>`).join("");
+    }
+    function picsChanged(id) { drawPics(id); refresh(); changed(); if (opts.draft) picDB(s => Object.values(PICS).some(l => l.length) ? s.put(JSON.parse(JSON.stringify(PICS)), form.id) : s.delete(form.id)); }
+    async function addPics(id, files) {
+      files = [...files]; let bad = "";
+      if (!files.length) return;
+      upMsg(id, "Adding…");
+      for (const f of files) {
+        if (/^video\//.test(f.type)) { bad = "Videos are too big to attach. Upload the clip to Medal or Streamable and paste its link."; continue; }
+        if (picsLeft() < 1) { bad = "That's the limit: " + PIC_MAX + " pictures per report."; break; }
+        try { const d = await shrink(f); if (picsLeft() > 0) (PICS[id] = PICS[id] || []).push(d); } catch (e) { bad = "That file isn't a picture this browser can open."; }
+      }
+      upMsg(id, bad); picsChanged(id);
+    }
+    function dropPics() { Object.keys(PICS).concat(Object.keys(SENT)).forEach(k => { delete PICS[k]; delete SENT[k]; drawPics(k); upMsg(k, ""); }); if (opts.draft) picDB(s => s.delete(form.id)); }
+    if (blocks.some(b => (b.fields || []).some(uploadOn))) {
+      const box = e => e.target.closest && e.target.closest("[data-up]"), hasFiles = e => e.dataTransfer && [...e.dataTransfer.types].includes("Files");
+      root.addEventListener("paste", e => { const b = box(e), fs = b && e.clipboardData ? [...e.clipboardData.files] : [];
+        if (b && fs.length) { e.preventDefault(); addPics(b.dataset.up, fs); }
+        else if (b && e.target.closest(".up-drop")) { const t = (e.clipboardData.getData("text") || "").trim(); e.preventDefault();
+          if (/^https?:\/\//i.test(t)) { const i = b.querySelector("[data-f]"); i.value = t; upMsg(b.dataset.up, ""); refresh(); changed(); } else upMsg(b.dataset.up, "There's no picture on the clipboard. Take a snip first (Windows + Shift + S)."); } });
+      root.addEventListener("dragover", e => { if (!hasFiles(e)) return; e.preventDefault(); const b = box(e); e.dataTransfer.dropEffect = b ? "copy" : "none"; qa(".up.over").forEach(x => x !== b && x.classList.remove("over")); if (b) b.classList.add("over"); });
+      root.addEventListener("dragleave", e => { const b = box(e); if (b && !b.contains(e.relatedTarget)) b.classList.remove("over"); });
+      root.addEventListener("drop", e => { if (!hasFiles(e)) return; e.preventDefault(); const b = box(e); if (b) { b.classList.remove("over"); addPics(b.dataset.up, e.dataTransfer.files); } });   // a missed drop never leaves the page
+      root.addEventListener("change", e => { if (e.target.type !== "file") return; const b = box(e); if (b) { addPics(b.dataset.up, [...e.target.files]); e.target.value = ""; } });
+      root.addEventListener("click", async e => {
+        const b = box(e), t = e.target; if (!b) return; const id = b.dataset.up;
+        if (t.closest("[data-uppick]")) return b.querySelector("input[type=file]").click();
+        const del = t.closest("[data-updel]"); if (del) { PICS[id].splice(+del.dataset.updel, 1); upMsg(id, ""); return picsChanged(id); }
+        const see = t.closest("[data-upsee]"); if (see) { e.preventDefault(); see.closest("figure").classList.toggle("big"); return; }
+        if (t.closest("[data-uppaste]")) {
+          const help = "Your browser didn't share the clipboard. Click the box and press Ctrl+V instead.";
+          try { const got = [], items = await navigator.clipboard.read();
+            for (const it of items) { const ty = it.types.find(x => /^image\//.test(x)); if (ty) got.push(new File([await it.getType(ty)], "snip", { type: ty })); }
+            if (got.length) addPics(id, got); else upMsg(id, "There's no picture on the clipboard. Take a snip first (Windows + Shift + S).");
+          } catch (x) { upMsg(id, help); b.querySelector(".up-drop").focus(); }
+        }
+      });
+    }
+    // what goes out with the report: only the boxes that apply to this report type
+    function pictures() { const hid = hiddenIds(); return fieldDefs.filter(f => !hid[f.id]).flatMap(f => (PICS[f.id] || []).map(d => ({ f: f.id, d: d.split(",")[1] }))).slice(0, PIC_MAX); }
+
     function collect() {
       const values = {}, checklists = {}, reps = {};
-      fieldDefs.forEach(f => { const el = q(`[data-f="${CSS.escape(f.id)}"]`); values[f.id] = el ? el.value.trim() : ""; });
+      fieldDefs.forEach(f => { const el = q(`[data-f="${CSS.escape(f.id)}"]`); values[f.id] = el ? el.value.trim() || picMark(picN(f.id)) : ""; });
       blocks.filter(b => b.type === "checklist").forEach(b => {
         checklists[b.id] = {};
         qa(`[data-chk="${CSS.escape(b.id)}"]`).forEach(x => checklists[b.id][x.dataset.topic] = x.checked);
@@ -1365,7 +1466,12 @@ window.Portal = (function () {
     }
     function load(d) {
       if (!d) return;
-      Object.keys(d.values || {}).forEach(k => { const el = q(`[data-f="${CSS.escape(k)}"]`); if (el) el.value = d.values[k]; });
+      Object.keys(d.values || {}).forEach(k => { const el = q(`[data-f="${CSS.escape(k)}"]`); if (!el) return;
+        let v = d.values[k];
+        if (PIC_MARK.test(v || "")) { if (!opts.draft && el.closest("[data-up]")) { SENT[k] = parseInt(v, 10); drawPics(k); } v = ""; }
+        el.value = v;
+        if (v && el.tagName === "SELECT" && el.value !== v) { el.add(new Option(v, v)); el.value = v; }   // an older report's answer that isn't in the list any more
+      });
       Object.keys(d.checklists || {}).forEach(id => qa(`[data-chk="${CSS.escape(id)}"]`).forEach(x => x.checked = !!d.checklists[id][x.dataset.topic]));
       repeaters.forEach(b => { if (b.startRows) qa(`.dyn[data-rep="${CSS.escape(b.id)}"]`).forEach(tr => tr.remove()); ((d.repeaters || {})[b.id] || []).forEach(r => addRow(b, r)); });
       fillRows(); refresh();
@@ -1386,6 +1492,10 @@ window.Portal = (function () {
         if (hid[f.id]) continue;
         const el = q(`[data-f="${CSS.escape(f.id)}"]`);
         const v = el ? el.value.trim() : "";
+        if (f.required && !v && el && el.closest("[data-up]")) {
+          if (picN(f.id)) continue;
+          const b = el.closest("[data-up]"); b.classList.add("err"); b.scrollIntoView({ block: "center" }); b.querySelector(".up-drop").focus({ preventScroll: true }); return (f.label || f.id).replace(/[:(].*$/, "").trim() + ": add a picture or a link.";
+        }
         if (f.required && !v) { el.classList.add("err"); el.focus(); return (f.label || f.id).replace(/[:(].*$/, "").trim() + " is required."; }
         if (v && f.roster && f.rosterStrict && (fieldRoster(f) || ROSTER).length && !rosterItems(f.rosterDivisions, f).some(it => (f.type === "discord_id" ? it.id : it.label) === v)) {
           el.classList.add("err"); el.focus(); return (f.label || f.id).replace(/[:(].*$/, "").trim() + ": pick a name from the roster list.";
@@ -1400,10 +1510,85 @@ window.Portal = (function () {
       qa(".dyn").forEach(tr => tr.remove());
       qa(".err").forEach(x => x.classList.remove("err"));
       blocks.filter(b => b.type === "longtext").forEach(b => { NARR[b.id] = { on: false, items: [], own: [] }; saveNarr(b.id); });
-      setDefaults(); fillRows(); refresh(); clearDraft();
+      dropPics(); setDefaults(); fillRows(); refresh(); clearDraft();
     }
 
-    function toText() {
+    // "textStyle": "standard" — the report standard: INCIDENT DETAILS / NARRATIVE / INVOLVED PARTIES / USE OF FORCE / SIGNATURE.
+    // form.std says which box plays which part; every other filled-in box is listed under INCIDENT DETAILS in form order.
+    function signer(d) {
+      const S = form.std || {}, v = d.values, m = String(v[S.officer] || "").split(";")[0].replace(/\s*\(\d{15,21}\)\s*$/, "").trim(), cut = m.indexOf("|");
+      return { rank: v[S.rank] || "", name: (cut === -1 ? m : m.slice(cut + 1)).trim(), call: v[S.badge] || (cut === -1 ? "" : m.slice(0, cut).trim()) };
+    }
+    function standardText(sign) {
+      const d = collect(), hid = hiddenIds(), S = form.std || {}, v = d.values, L = [];
+      const def = id => fieldDefs.find(f => f.id === id) || {};
+      const up = t => String(t).split(/(https?:\/\/\S+)/i).map((p, i) => i % 2 ? p : p.toUpperCase()).join("");   // web links keep their capitals
+      const day = x => /^\d{4}-\d\d-\d\d$/.test(x || "") ? x.slice(5, 7) + "/" + x.slice(8) + "/" + x.slice(0, 4) : x;
+      const val = id => { let x = v[id] || ""; const t = def(id).type; if (t === "date") x = day(x); if (t === "time" && x) x = x.replace(":", "") + " HOURS"; if (t === "officer" || t === "officers") x = x.split(";").map(e => e.replace(/\s*\(\d{15,21}\)\s*$/, "").trim()).filter(Boolean).join(", "); return x; };
+      const line = (k, x) => L.push(up(k) + ": " + up(x)), sec = t => { if (L.length) L.push(""); L.push("=== " + t + " ==="); };
+      const label = id => (S.labels || {})[id] || String(def(id).label || id).replace(/:\s*$/, "");
+      const first = ids => (ids || []).map(i => v[i]).find(Boolean) || "";
+      const me = signer(d), who = [me.rank, me.name].filter(Boolean).join(" ") || "[OFFICER]", type = v[S.type] || "", P = S.parties && S.parties.type === type ? S.parties : null;
+      const date = val(S.date) || "[DATE]", time = val(S.time) || "[TIME] HOURS";
+      const special = new Set([S.type, S.officer, S.rank, S.badge, S.date, S.time, S.doing, S.units, S.suspects, S.people].concat(S.top || [], S.force || [], S.pit || [], S.names || [], S.narr || [], P ? [P.count] : []));
+      const isParty = id => !!P && new RegExp("^" + P.id + "\\d").test(id);
+
+      sec("INCIDENT DETAILS");
+      line("REPORT TYPE", type || form.title); line("DATE", date); line("TIME", time);
+      (S.top || []).forEach(id => { if (val(id)) line(label(id), val(id)); });
+      blocks.forEach(b => {
+        if (!blockOn(b)) return;
+        (b.type === "fields" || b.type === "strip" ? b.fields || [] : []).forEach(f => {
+          const x = val(f.id);
+          if (!x || f.type === "static" || hid[f.id] || special.has(f.id) || isParty(f.id) || (S.hideIf || {})[f.id] === x || ((S.onlyYes || []).indexOf(f.id) !== -1 && x !== "Yes")) return;
+          line(label(f.id), x);
+        });
+        if (b.type === "checklist") { const on = (b.items || []).filter(it => d.checklists[b.id][it.topic]).map(it => it.topic); if (on.length) line(b.title, on.join(", ")); }
+        if (b.type === "longtext" && v[b.id] && !special.has(b.id)) line(b.title, v[b.id]);
+        if (b.type === "repeater" && !special.has(b.id)) {
+          const tot = b.totals && b.totals.on ? b.totals : null, rows = (d.repeaters[b.id] || []).filter(r => (b.columns || []).some(c => (c.type !== "select" || c.blank) && r[c.id] && !(tot && c.id === tot.countCol)));
+          if (!rows.length) return;
+          L.push(up(b.title) + ":"); let mo = 0, fine = 0;
+          rows.forEach((r, i) => { const n = tot ? Math.max(1, parseInt(r[tot.countCol], 10) || 1) : 1;
+            if (tot) { const s = sentence(r[tot.col], n); mo += s.months; fine += s.fine; }
+            L.push(up((i + 1) + ". " + (b.columns || []).filter(c => !(tot && c.id === tot.countCol)).map(c => r[c.id]).filter(Boolean).join(" - ") + (n > 1 ? " x" + n : ""))); });
+          if (mo || fine) line("SENTENCE TOTAL", [mo ? mo + " months" : "", fine ? "$" + fine.toLocaleString("en-US") + " fine" : ""].filter(Boolean).join(", "));
+        }
+      });
+      const sp = (S.speed || []).map(id => hid[id] ? NaN : parseFloat(v[id]));
+      if (sp[0] > sp[1]) line("OVER THE LIMIT BY", Math.round((sp[0] - sp[1]) * 10) / 10 + " MPH");
+
+      const name = first(S.names), off = v[S.offence] && v[S.offence] !== "Other" ? v[S.offence] : "";
+      const opener = P ? "I RESPONDED TO A MOTOR VEHICLE ACCIDENT" : off ? "I OBSERVED " + (name || "THE DRIVER") + " COMMITTING THE OFFENCE OF " + off : "I HANDLED THE FOLLOWING";
+      let fault = "";
+      if (P && v[P.fault]) { const pn = (/^Party (\d)$/.exec(v[P.fault]) || [])[1], nm = pn ? v[P.id + pn + "Name"] : "";
+        fault = pn ? " BASED ON MY INVESTIGATION, I DETERMINED THAT PARTY " + pn + (nm ? " (" + nm + ")" : "") + " WAS AT FAULT." : /^Shared/.test(v[P.fault]) ? " BASED ON MY INVESTIGATION, I DETERMINED THAT FAULT WAS SHARED." : " FAULT IS UNDETERMINED AND NEEDS FOLLOW-UP."; }
+      sec("NARRATIVE");
+      L.push(up("ON " + date + " AT APPROXIMATELY " + time + ", I, " + who + (me.call ? ", " + me.call : "") + ", WAS " + (v[S.doing] || "[ACTIVITY]") + " WHEN " + opener + ". " + (first(S.narr) || "[ACTION TAKEN]") + fault));
+
+      sec("INVOLVED PARTIES");
+      const people = (d.repeaters[S.people] || []).filter(r => r.name || r.sid);
+      if (P) for (let n = 1; n <= (parseInt(v[P.count], 10) || 0); n++) {
+        L.push("PARTY " + n);
+        fieldDefs.forEach(f => { if (f.id.indexOf(P.id + n) === 0 && val(f.id)) line(label(f.id).replace(/^P\d\s+/, ""), val(f.id)); });
+        L.push("");
+      } else if (people.length) people.forEach(r => line(r.role || "Involved Party", [r.name, r.sid ? "ID " + r.sid : ""].filter(Boolean).join(", ")));
+      else line("SUSPECT / CIVILIAN", name || "N/A");
+      (d.repeaters[S.suspects] || []).filter(r => r.name || r.sid || r.dob).forEach((r, i) => line("SUSPECT " + (i + 2), [r.name, r.sid ? "ID " + r.sid : "", r.dob ? "DOB " + r.dob : ""].filter(Boolean).join(", ")));
+      line("REPORTING OFFICER", who + (me.call ? " (" + me.call + ")" : ""));
+      if (val(S.units)) line("ASSISTING OFFICERS", val(S.units));
+
+      sec("USE OF FORCE");
+      const pitOn = (S.pit || []).some(id => fieldDefs.some(f => f.id === id) && !hid[id]), force = first(S.force);
+      const acts = [force && force !== "None" ? force : "", v[S.pitDone] === "Yes" ? "PIT Maneuver" : ""].filter(Boolean);
+      L.push(up(acts.join(", ") || "None"));
+      if (pitOn) line("PIT BODYCAM FOOTAGE", first(S.pit) || "[LINK OR REASON REQUIRED]");
+      if (sign !== false) { sec("SIGNATURE"); L.push("RESPECTFULLY SUBMITTED,", up([who, me.call, form.unitName].filter(Boolean).join(" | "))); }
+      return L.join("\n");
+    }
+
+    function toText(opts) {
+      if (form.textStyle === "standard") return standardText(opts && opts.sign);
       const d = collect(), hid = hiddenIds();
       const head = form.textHeader ? form.textHeader.replace(/\{(\w+)\}/g, (m, k) => { let v = d.values[k] || ""; const f = fieldDefs.find(x => x.id === k); if (v && f && f.type === "date") v = new Date(v + "T00:00").toLocaleDateString("en-US"); if (v && f && (f.type === "officer" || f.type === "officers")) v = v.replace(/\s*\(\d{15,21}\)/g, ""); return v || "[" + ((f && f.label) || k).replace(/[:(].*$/, "").trim().toUpperCase() + "]"; }) : "";
       const L = head ? [head, ""] : [form.title.toUpperCase(), "=".repeat(Math.min(60, form.title.length + 8))];
@@ -1453,6 +1638,8 @@ window.Portal = (function () {
     }
     function restoreDraft() {
       if (!opts.draft) return null;
+      if (blocks.some(b => (b.fields || []).some(uploadOn))) picDB(s => s.get(form.id)).then(p => { if (!p || !root.isConnected) return;
+        Object.keys(p).forEach(k => { if (upBox(k) && !(PICS[k] || []).length) { PICS[k] = p[k]; drawPics(k); } }); refresh(); if (opts.onChange) opts.onChange(); });
       try {
         const raw = localStorage.getItem(KEY);
         if (!raw) return null;
@@ -1471,11 +1658,11 @@ window.Portal = (function () {
     // how much of the report is filled in (header meter): every visible box, plus one part per list that has a row
     function completeness() {
       const hid = hiddenIds(); let n = 0, ok = 0;
-      fieldDefs.forEach(f => { if (hid[f.id]) return; const el = q(`[data-f="${CSS.escape(f.id)}"]`); if (!el) return; n++; if (String(el.value || "").trim()) ok++; });
+      fieldDefs.forEach(f => { if (hid[f.id]) return; const el = q(`[data-f="${CSS.escape(f.id)}"]`); if (!el) return; n++; if (String(el.value || "").trim() || el.dataset.pics) ok++; });
       blocks.filter(b => b.columns && !hid[b.id]).forEach(b => { n++; if (qa(`tr.dyn[data-rep="${CSS.escape(b.id)}"]`).some(tr => [...tr.querySelectorAll("input[data-k],select[data-k]")].some(x => x.type !== "hidden" && String(x.value || "").trim()))) ok++; });
       return n ? Math.round(ok / n * 100) : 0;
     }
-    return { collect, validate, clear, toText, restoreDraft, fillMe, completeness, saveDraft: () => { clearTimeout(timer); saveDraft(); },
+    return { collect, pictures, validate, clear, toText, signer: () => signer(collect()), restoreDraft, fillMe, completeness, saveDraft: () => { clearTimeout(timer); saveDraft(); },
       load: d => { load(d || {}); READY = true; refresh(); },
       setValue: (id, v) => { const el = q(`[data-f="${CSS.escape(id)}"]`); if (el && el.value !== v) { el.value = v; el.classList.remove("err"); refresh(); } },
       rosterFor: id => { const f = fieldDefs.find(x => x.id === id); return f ? rosterItems(f.rosterDivisions, f) : []; },
@@ -1506,5 +1693,5 @@ window.Portal = (function () {
     return data.config;
   }
 
-  return { DIVS, ENDPOINT, BACKEND_NEEDS, DEFAULT_GUIDES, withDefaults, setRoster, setRosters, render, post, loadConfig, esc, todayISO, sentence, chargeGroups, chargeItem };
+  return { DIVS, ENDPOINT, BACKEND_NEEDS, DEFAULT_GUIDES, withDefaults, setRoster, setRosters, setBackend, render, post, loadConfig, esc, todayISO, sentence, chargeGroups, chargeItem };
 })();

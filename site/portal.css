@@ -1449,3 +1449,42 @@ html.sop-lock,html.sop-lock body{overflow:hidden}
 .sop-badge small{display:block;color:#9fb4d6;font-size:12px;margin-top:2px;line-height:1.4}
 .sop-btns .sop-next{flex-basis:100%;padding:14px;font-size:14.5px}
 .sop-btns button:focus-visible{outline:none;box-shadow:0 0 0 2px rgba(52,211,153,.55),0 0 26px -4px rgba(52,211,153,.8)}
+
+/* report type buttons, quick sentences and the signature under the preview (TEU report standard) */
+.hud-tabs{display:grid;grid-template-columns:repeat(auto-fit,minmax(150px,1fr));gap:8px}
+.hud-tabs button,.hud-quick button{font:inherit;font-size:13px;font-weight:600;color:var(--ht,#e6e9ee);background:rgba(var(--hcr),.07);border:1px solid rgba(var(--hcr),.35);cursor:pointer;transition:background .15s,border-color .15s}
+.hud-tabs button{padding:12px 10px;min-height:46px}
+.hud-tabs button:hover,.hud-quick button:hover{border-color:var(--hc);background:rgba(var(--hcr),.16)}
+.hud-tabs button.on{background:var(--hc);border-color:var(--hc);color:#06100a}
+.hud-tabs button:focus-visible,.hud-quick button:focus-visible{outline:2px solid var(--hc);outline-offset:2px}
+.hud-quick{display:flex;flex-wrap:wrap;gap:7px;margin:0 0 10px}
+.hud-quick button{padding:7px 11px;font-weight:500;text-align:left}
+.fp-sign{padding:8px 16px 10px;border-top:1px solid rgba(255,255,255,.08);font-size:13px;color:#c4cbbb}
+.fp-sign[hidden],.fp-acts .btn[hidden]{display:none}
+.fp-sign label{display:flex;gap:8px;align-items:center;cursor:pointer}
+.fp-ink{font:26px/1.3 "Segoe Script","Brush Script MT","Snell Roundhand",cursive;color:#e8eadf}
+.fp-ink:empty{display:none}
+.fp-acts{flex-wrap:wrap}
+/* phones and narrow windows: the form first, the preview under it */
+@media (max-width:980px){.fp-grid.on{grid-template-columns:minmax(0,1fr)}.fp-prev{position:static;max-height:none}}
+
+/* ---------- picture boxes: paste, drag or choose (web-link boxes with "upload") ---------- */
+.up{display:grid;gap:8px;width:100%;min-width:0;text-align:left}
+.up-drop{display:grid;place-items:center;min-height:74px;padding:12px 14px;border:2px dashed currentColor;border-color:color-mix(in srgb,currentColor 45%,transparent);border-radius:10px;text-align:center;font-size:.88rem;line-height:1.45;cursor:pointer;outline-offset:2px}
+.up-drop:hover,.up-drop:focus,.up.over .up-drop{border-color:#ffc62b;background:rgba(255,198,43,.12)}
+.up-drop:focus{outline:2px solid #ffc62b}
+.up.has .up-drop{min-height:0;padding:9px 14px}.up.has .up-drop br{display:none}
+.up.err .up-drop{border-color:#ff6b5e;background:rgba(255,80,66,.12)}
+.up-row{display:flex;flex-wrap:wrap;gap:8px;align-items:center}
+.up-row .mini{flex:none;min-height:38px;padding:0 14px;white-space:nowrap}
+.up-row input[type=url]{flex:1 1 150px;min-width:0;width:auto}
+.up-list{display:flex;flex-wrap:wrap;gap:8px}.up-list:empty,.up-msg:empty{display:none}
+.up-list figure{position:relative;margin:0;border-radius:8px;overflow:hidden;background:#0003;line-height:0}
+.up-list figure img{height:92px;width:auto;max-width:100%;object-fit:contain}
+.up-list figure.big{flex-basis:100%}.up-list figure.big img{height:auto;width:100%}
+.up-list figure button{position:absolute;top:5px;right:5px;width:28px;height:28px;padding:0;border:0;border-radius:50%;background:#000c;color:#fff;font:700 13px/28px system-ui,sans-serif;cursor:pointer}
+.up-list figure button:hover,.up-list figure button:focus-visible{background:#c62828}
+.up-sent{align-self:center;font-size:.86rem;opacity:.85}
+.up-msg{font-size:.86rem;font-weight:600}
+/* phones and tablets: no clipboard shortcut or dragging, so just the button */
+@media (hover:none) and (pointer:coarse){.up-drop,.up-row [data-uppaste]{display:none}.up.err{outline:2px solid #ff6b5e;outline-offset:6px;border-radius:8px}}

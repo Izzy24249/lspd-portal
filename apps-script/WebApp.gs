@@ -21,7 +21,7 @@
  */
 
 // Bump when the website needs something new from this file. admin.html warns if this is behind.
-const BACKEND_VERSION = 208;
+const BACKEND_VERSION = 209;
 
 const PROPS_ = PropertiesService.getScriptProperties();
 const CONFIG_SHEET_ = "Portal Config";
@@ -822,12 +822,13 @@ function handleSubmit_(d) {
 
   // ---- validate against the server's copy of the form (never trust the page) ----
   const fields = allFields_(form);
+  const PX = picPrep_(fields, values, d, !!EDIT); if (PX.error) return { ok: false, error: PX.error };
   for (const f of fields) {
     const v = str_(values[f.id]);
     const nice = String(f.label || f.id).replace(/[:(].*$/, "").trim() || f.id;
     if (f.required && !v) return { ok: false, error: nice + " is required." };
     if (v && f.type === "discord_id" && !/^\d{15,21}$/.test(v)) return { ok: false, error: nice + " must be a Discord user ID (17-20 digits)." };
-    if (v && f.type === "link") { const u = /^https?:\/\//i.test(v) ? v : "https://" + v;   // a web link: bodycam clip, screenshot, document…
+    if (v && f.type === "link" && !(f.upload && PIC_MARK_.test(v))) { const u = /^https?:\/\//i.test(v) ? v : "https://" + v;   // a web link: bodycam clip, screenshot, document…
       if (!/^https?:\/\/[^\s/$.?#][^\s<>"]*$/i.test(u) || u.length > 500) return { ok: false, error: nice + " must be a web link (https://…)." }; values[f.id] = u; }
   }
 
@@ -958,7 +959,7 @@ function handleSubmit_(d) {
   detailBlocks.forEach(d => {
     const L = d.label;
     // web links (bodycam, evidence…) go in their own card after the narrative
-    if (d.type === "link") { if (d.raw) linkLines.push("**" + L.replace(/^label\s*:\s*/i, "") + "**\n" + d.raw); return; }
+    if (d.type === "link") { if (d.raw && !PIC_MARK_.test(d.raw)) linkLines.push("**" + L.replace(/^label\s*:\s*/i, "") + "**\n" + d.raw); return; }
     let val = d.value || "—";
     if (d.type === "officer") val = (officersText_(d.raw) || "—").replace(" · ", "\n");                  // L-104 | Duzen / @Duzen
     else if (d.type === "officers") val = String(d.raw || "").split(";").map(e => e.trim()).filter(Boolean).map(e => {   // one per line: L-122 @Smith
@@ -1059,7 +1060,11 @@ function handleSubmit_(d) {
     if (cidX.file) messages[0][0].image = { url: "attachment://case-file.png" };
     if (cidX.rec) return cidUpdate_(form, webhook, cidX, first, d);                // "Save to Discord": edit the earlier post
   }
-  if (EDIT && !cidX) return myReportSave_(form, webhook, EDIT, messages, first, values, repeaters, checklists, archiveCols);
+  if (EDIT && !cidX) {
+    const res = myReportSave_(form, webhook, EDIT, messages, first, values, repeaters, checklists, archiveCols);
+    if (res.ok && PX.pics.length) { const e = postPics_((webhookById_(EDIT.webhookId) || webhook).url, EDIT.threadId, PX.pics, embedColor, "✏️ **Pictures added** to " + title); if (e) res.warning = res.warning || e; }
+    return res;
+  }
   const r1 = discordPost_(webhook.url, first, null, cidX ? cidX.file : null);
   if (!r1.ok) return { ok: false, error: r1.error };
   const threadId = isForum && r1.body ? r1.body.channel_id : null;
@@ -1069,6 +1074,8 @@ function handleSubmit_(d) {
     const r = discordPost_(webhook.url, { embeds: messages[i], allowed_mentions: { parse: [] } }, threadId);
     if (!r.ok) { warning = "the case report posted, but part " + (i + 1) + " failed: " + r.error; break; }
   }
+
+  if (PX.pics.length) { const e = postPics_(webhook.url, threadId, PX.pics, embedColor, ""); if (e) warning = warning || e; }
 
   // ---- archive + leaderboard (after Discord so a failed post isn't logged as filed; only this part waits in line) ----
   let logId = "";
@@ -5005,12 +5012,49 @@ function chunk_(text, max) {
   return parts;
 }
 
+// ---- pictures sent with a report (web-link boxes with "upload": true) ----
+// The page sends them as d.pics [{ f: fieldId, d: base64 JPEG }]. They are posted right under the report through the
+// form's own webhook; the sheet and My reports only keep "2 pictures attached".
+const PIC_MARK_ = /^\d{1,2} pictures? attached$/;
+function picPrep_(fields, values, d, editing) {
+  const pics = [], count = {};
+  const list = Array.isArray(d.pics) ? d.pics : [];
+  if (list.length > 10) return { error: "A report can carry up to 10 pictures." };
+  for (const p of list) {
+    const f = fields.find(x => x.id === str_(p && p.f) && x.type === "link" && x.upload), b64 = p && typeof p.d === "string" ? p.d : "";
+    if (!f) continue;                                                             // a box that isn't part of this report type
+    if (!b64 || b64.length > 1500000) return { error: "One of the pictures is too big. Remove it and paste it again." };
+    let bytes; try { bytes = Utilities.base64Decode(b64); } catch (e) { return { error: "One of the pictures didn't come through. Remove it and paste it again." }; }
+    if ((bytes[0] & 255) !== 0xFF || (bytes[1] & 255) !== 0xD8) return { error: "Only pictures can be attached." };
+    count[f.id] = (count[f.id] || 0) + 1;
+    pics.push({ label: cleanLabel_(f.label || f.id), n: count[f.id], blob: Utilities.newBlob(bytes, "image/jpeg", "picture-" + (pics.length + 1) + ".jpg") });
+  }
+  fields.forEach(f => {                                                           // the count is only believed when the pictures are really here (or went out earlier)
+    if (f.type !== "link" || !f.upload) return;
+    if (PIC_MARK_.test(str_(values[f.id])) && !editing && !count[f.id]) values[f.id] = "";
+    if (count[f.id] && !str_(values[f.id])) values[f.id] = count[f.id] + (count[f.id] === 1 ? " picture" : " pictures") + " attached";
+  });
+  pics.forEach(p => { p.many = pics.filter(x => x.label === p.label).length > 1; });
+  return { pics: pics };
+}
+function postPics_(url, threadId, pics, color, note) {   // returns a warning, or "" when they posted
+  const body = { embeds: pics.map((p, i) => ({ title: clip_("📸 " + p.label + (p.many ? " " + p.n : ""), 256), color: color, image: { url: "attachment://picture-" + (i + 1) + ".jpg" } })), allowed_mentions: { parse: [] } };
+  if (note) body.content = clip_(note, 1000);
+  let r = { ok: false, error: "" };
+  for (let i = 0; i < 2 && !r.ok; i++) {
+    Utilities.sleep(i ? 1500 : 350);
+    try { r = discordPost_(url, body, threadId, pics.map(p => p.blob)); } catch (e) { r = { ok: false, error: errMsg_(e) }; }
+  }
+  return r.ok ? "" : "the report posted, but its pictures didn't. Add them as a reply in Discord. (" + clip_(r.error, 160) + ")";
+}
+
 function discordPost_(webhookUrl, payload, threadId, file) {
   let url = webhookUrl + (webhookUrl.indexOf("?") !== -1 ? "&" : "?") + "wait=true";
   if (threadId) url += "&thread_id=" + threadId;
   const opts = { method: "post", muteHttpExceptions: true };
   if (file) {
-    opts.payload = { payload_json: JSON.stringify(payload), "files[0]": file }; // multipart: message + attachment in one post
+    opts.payload = { payload_json: JSON.stringify(payload) }; // multipart: message + attachment(s) in one post
+    [].concat(file).forEach((x, i) => { opts.payload["files[" + i + "]"] = x; });
   } else {
     opts.contentType = "application/json";
     opts.payload = JSON.stringify(payload);

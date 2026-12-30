@@ -1134,7 +1134,7 @@ function fieldCard(form, b, f, fi) {
     h("div", { class: "subhead" }, h("b", { text: "Field " + (fi + 1) }), ctrls(b.fields, fi)),
     h("div", { class: "g2" }, field("Label", bind(f, "label")), field("ID", keyInput(form, f, "id"))),
     h("div", { class: "g2" }, field("Type", bind(f, "type", { type: "select", structural: true, options: FIELD_TYPES })),
-      f.type === "static" ? h("div") : h("div", { style: "align-self:end;padding-bottom:10px" }, toggle(f, "required", "Required")))
+      f.type === "static" ? h("div") : h("div", { style: "align-self:end;padding-bottom:10px" }, toggle(f, "required", "Required"), f.type === "link" ? toggle(f, "upload", "Officers can add pictures") : null))
   ];
   if (f.type === "select") kids.push(field("Options (one per line)", bind(f, "options", { type: "textarea", rows: 4, get: linesGet, set: linesSet }), "Tag rules can match words in these, e.g. “PASS”."));
   if (["text", "number", "discord_id", "case_number"].includes(f.type)) kids.push(field("Placeholder (grey example text)", bind(f, "placeholder")));
