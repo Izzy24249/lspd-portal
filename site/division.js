@@ -486,6 +486,20 @@
     (String(t || "").match(/https?:\/\/[^\s<>"']+/g) || []).forEach(u => { const x = u.replace(/[).,;]+$/, ""); if (seen[x]) return; seen[x] = 1; const e = mediaOf(x); if (e) out.push(`<figure class="rp-m">${e}<figcaption><a href="${esc(x)}" target="_blank" rel="noopener">🔗 Open in a new tab</a><button type="button" class="rp-big" title="Make it bigger / smaller">⤢ Bigger</button></figcaption></figure>`); });
     return out.length ? `<div class="rp-media"><b>📎 Attached media</b><div class="rp-mg">${out.join("")}</div></div>` : "";
   }
+  // clicking a report picture opens it in a pop-up on this page (Esc, ✕ or a click outside closes it; arrows go through the rest)
+  function picPop(img) {
+    const all = [...img.closest(".rp-media-wrap, .rp-media").querySelectorAll(".rp-img")]; let i = all.indexOf(img);
+    const d = document.createElement("dialog"); d.className = "rp-pop"; d.setAttribute("aria-label", "Report picture");
+    d.innerHTML = `<button type="button" class="rp-px" data-x aria-label="Close">✕</button>${all.length > 1 ? '<button type="button" class="rp-pn l" data-go="-1" aria-label="Previous picture">‹</button><button type="button" class="rp-pn r" data-go="1" aria-label="Next picture">›</button>' : ""}<img alt=""><p aria-live="polite"></p>`;
+    const show = n => { i = (n + all.length) % all.length; const x = all[i]; d.querySelector("img").src = x.src; d.querySelector("img").alt = x.alt || "Report picture"; d.querySelector("p").textContent = [x.alt, all.length > 1 ? (i + 1) + " of " + all.length : ""].filter(Boolean).join(" · "); };
+    d.addEventListener("click", e => { const g = e.target.closest("[data-go]"); if (g) return show(i + +g.dataset.go); if (e.target.tagName !== "IMG") d.close(); });
+    const keys = e => { if (!["Escape", "ArrowLeft", "ArrowRight"].includes(e.key)) return; e.preventDefault(); e.stopImmediatePropagation();   // the grading window behind it doesn't react to these
+      if (e.key === "Escape") d.close(); else if (all.length > 1) show(i + (e.key === "ArrowLeft" ? -1 : 1)); };
+    window.addEventListener("keydown", keys, true);
+    d.addEventListener("close", () => { window.removeEventListener("keydown", keys, true); d.remove(); const a = img.closest("a"); if (a && a.isConnected) a.focus({ preventScroll: true }); });
+    document.body.appendChild(d); show(i); d.showModal();
+  }
+  document.addEventListener("click", e => { const a = e.target.closest && e.target.closest(".rp-m a"), img = a && a.querySelector(".rp-img"); if (!img || e.ctrlKey || e.metaKey || e.shiftKey) return; e.preventDefault(); picPop(img); });
   document.addEventListener("click", e => { const b = e.target.closest && e.target.closest(".rp-big"); if (!b) return; const f = b.closest(".rp-m"); f.classList.toggle("big"); b.textContent = f.classList.contains("big") ? "⤡ Smaller" : "⤢ Bigger"; });
   // pictures the officer attached (they live in the report's Discord post; the backend sends fresh links)
   const PICS = {}, picsHTML = id => { const p = PICS[id]; if (!p) return "";

@@ -784,3 +784,15 @@ html,body.dc{overflow-x:hidden}
 /* pictures attached to a report, under the paper */
 .rp-m figcaption span{color:#dbe6f5}
 .rp-nopic{margin:12px 0;padding:11px 14px;border:1px solid #7a5a1c;border-radius:10px;background:#2a200c;color:#ffdf9a;font-size:.88rem;line-height:1.45}
+
+/* report picture pop-up */
+.rp-m a:has(.rp-img){cursor:zoom-in;display:block}
+.rp-pop{position:fixed;inset:0;width:100%;height:100%;max-width:none;max-height:none;margin:0;padding:56px 64px 20px;box-sizing:border-box;border:0;background:rgba(3,6,12,.9);color:#e6eefb;overflow:hidden}
+.rp-pop[open]{display:grid;grid-template-rows:minmax(0,1fr) auto;justify-items:center;align-items:center;gap:12px}
+.rp-pop::backdrop{background:transparent}
+.rp-pop img{max-width:100%;max-height:100%;object-fit:contain;border-radius:8px}
+.rp-pop p{margin:0;font:600 14px Inter,sans-serif}
+.rp-pop button{position:absolute;display:grid;place-items:center;width:44px;height:44px;border:1px solid rgba(160,190,235,.35);border-radius:10px;background:#0c1424;color:#fff;font:600 20px/1 Inter,sans-serif;cursor:pointer}
+.rp-pop button:hover,.rp-pop button:focus-visible{border-color:#7dd3fc;outline:none}
+.rp-px{top:8px;right:12px}.rp-pn{top:calc(50% - 22px)}.rp-pn.l{left:10px}.rp-pn.r{right:10px}
+@media(max-width:600px){.rp-pop{padding:60px 8px 76px}.rp-pn{top:auto;bottom:14px}}
