@@ -36,7 +36,8 @@ const el=document.createElement("div");el.className="tscene";el.setAttribute("ar
 let stars="";for(let i=0;i<120;i++){const big=rnd()<.12,r=big?rnd(1.300,1):rnd(.8,.35);stars+=`<circle class="${big||rnd()<.35?"tw":""}" cx="${rnd(2000).toFixed(0)}" cy="${(Math.pow(rnd(),1.200)*190).toFixed(0)}" r="${r.toFixed(2)}" opacity="${rnd(.95,.4).toFixed(2)}" style="animation-delay:-${rnd(7).toFixed(1)}s;animation-duration:${rnd(6.500,3).toFixed(1)}s"/>`}
 el.innerHTML=`<div class="fwyv"><i class="v-day"></i><i class="v-dusk"></i><i class="v-night"></i><svg viewBox="0 0 2000 200" preserveAspectRatio="xMidYMin slice" fill="#fff">${stars}</svg></div>`;
 document.querySelector("header.top").before(el);
-const fit=()=>{const f=document.getElementById("formMount");if(f)el.style.setProperty("--h",Math.round(f.getBoundingClientRect().top-el.getBoundingClientRect().top)+"px")};
+const fit=()=>{const f=document.getElementById("rbHead"),r=f&&f.getBoundingClientRect();if(!r||!r.height)return;   // the road ends right under the signs, whatever shows between them and the form
+ el.style.setProperty("--h",Math.round(r.bottom+(parseFloat(getComputedStyle(f).marginBottom)||0)-el.getBoundingClientRect().top)+"px")};
 new ResizeObserver(fit).observe(document.body);fit();
 const ease=(x,a,b)=>{x=Math.max(0,Math.min(1,(x-a)/(b-a)));return x*x*(3-2*x)};
 function tick(){

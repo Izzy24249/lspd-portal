@@ -286,3 +286,8 @@ body.teuv::before,body.teuv::after,.teuv .lightbar,.teuv .hud-grid-bg,.teuv .div
 .teuv .tlamp::after{content:"";position:absolute;left:4px;right:4px;top:-6px;height:20px;background:radial-gradient(closest-side,rgba(214,255,205,.85),transparent);opacity:var(--n);pointer-events:none}
 .teuv .tsg .tlamp{width:46px;height:19px}
 @media(max-width:1300px){.teuv .tsg .tlamp{display:none}.teuv .tsign .tlamp{width:48px;height:20px}}
+
+/* "Editing your report" bar: its own solid strip between the road and the form */
+.teuv .edit-bar{position:relative;top:12px;margin:0 0 26px;background:#33373a;border:1px solid #ffc72c;border-radius:10px;color:#f7f8f6}
+.teuv .edit-bar b{color:#ffd75e}.teuv .edit-bar small{color:#c3c9c6}
+.teuv .edit-bar .btn{color:#f7f8f6;border:1px solid #c3c9c6;background:none}
