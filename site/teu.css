@@ -291,3 +291,8 @@ body.teuv::before,body.teuv::after,.teuv .lightbar,.teuv .hud-grid-bg,.teuv .div
 .teuv .edit-bar{position:relative;top:12px;margin:0 0 26px;background:#33373a;border:1px solid #ffc72c;border-radius:10px;color:#f7f8f6}
 .teuv .edit-bar b{color:#ffd75e}.teuv .edit-bar small{color:#c3c9c6}
 .teuv .edit-bar .btn{color:#f7f8f6;border:1px solid #c3c9c6;background:none}
+/* the road carries on under the top of the form and melts into the page instead of stopping at a line.
+   --more is how far past the signs it runs (part of the picture on wide screens, so it scales with it) */
+.teuv{--more:90px}
+@media(min-width:1301px){.teuv{--more:min(120px,calc((100vw - 104px)*.08596))}}
+.teuv .fwyv{height:calc(var(--h,330px) + var(--more));-webkit-mask:linear-gradient(#000 calc(100% - var(--more) - 26px),rgba(0,0,0,.78) calc(100% - var(--more)*.8),rgba(0,0,0,.42) calc(100% - var(--more)*.5),rgba(0,0,0,.13) calc(100% - var(--more)*.2),transparent);mask:linear-gradient(#000 calc(100% - var(--more) - 26px),rgba(0,0,0,.78) calc(100% - var(--more)*.8),rgba(0,0,0,.42) calc(100% - var(--more)*.5),rgba(0,0,0,.13) calc(100% - var(--more)*.2),transparent)}
