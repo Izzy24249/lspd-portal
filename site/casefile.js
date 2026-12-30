@@ -22,10 +22,14 @@ window.CaseFile = (function () {
     const v = d.values || {}, R = d.repeaters || {}, S = [];
     let cur = null;
     const sec = h => { cur = { h: h, b: [] }; S.push(cur); return cur; };
-    const fieldsBlock = rows => { if (!rows.length) return; if (!cur) sec("Report Information"); const last = cur.b[cur.b.length - 1]; if (last && last.k === "fields") last.rows.push(...rows); else cur.b.push({ k: "fields", rows: rows }); };
-    const blocks = form.blocks || [], hasLead = blocks.some(b => (b.fields || []).some(f => f.id === "ccLead"));
+    const fieldsBlock = rows => { if (!rows.length) return; if (!cur) { cur = std && (home || S.find(x => x.h === after)) || sec(after); if (std) home = cur; } const last = cur.b[cur.b.length - 1]; if (last && last.k === "fields") last.rows.push(...rows); else cur.b.push({ k: "fields", rows: rows }); };
+    // only what applies to the chosen report type ("when": { field, is }); a box that was filled in anyway still shows
+    const has = b => (b.fields || []).some(f => T(v[f.id])) || !!T(v[b.id]) || (R[b.id] || []).length > 0 || Object.values((d.checklists || {})[b.id] || {}).some(Boolean);
+    const applies = b => !b.when || !b.when.field || (b.when.is || []).map(T).includes(T(v[b.when.field])) || has(b);
+    const std = form.textStyle === "standard" || form.id === "teu"; let home = null, after = "Report Information";   // std: boxes after a list go back to their own section, boxes after a write-up go under Outcome
+    const blocks = (form.blocks || []).filter(applies), hasLead = blocks.some(b => (b.fields || []).some(f => f.id === "ccLead"));
     blocks.forEach(b => {
-      if (b.type === "text" && b.style === "heading") { sec(titleCase(b.text)); return; }
+      if (b.type === "text" && b.style === "heading") { home = sec(titleCase(b.text)); return; }
       if (b.type === "fields" || b.type === "strip") {
         fieldsBlock((b.fields || []).filter(f => f.type !== "static").flatMap(f => {
           if (hasLead && (f.id === "ccRank" || f.id === "ccBadge")) return [];
@@ -35,7 +39,7 @@ window.CaseFile = (function () {
         }));
         return;
       }
-      if (b.type === "longtext") { const t = T(v[b.id]); if (t) sec(titleCase(b.title || b.id)).b.push(...t.split(/\n\s*\n/).map(p => ({ k: "p", text: p.trim() }))); cur = null; return; }
+      if (b.type === "longtext") { const t = T(v[b.id]); if (t) sec(titleCase(b.title || b.id)).b.push(...t.split(/\n\s*\n/).map(p => ({ k: "p", text: p.trim() }))); cur = null; if (std && !(home && /scene|fault|force|footage|arrest|charges/i.test(home.h))) { home = null; after = "Outcome"; } return; }
       if (b.type === "checklist") {
         const st = (d.checklists || {})[b.id];
         if (st && Object.values(st).some(Boolean)) sec(titleCase(b.title || "Checklist")).b.push({ k: "list", items: (b.items || []).map(it => (st[it.topic] ? "[x] " : "[ ] ") + it.topic) });
@@ -99,7 +103,7 @@ window.CaseFile = (function () {
     S.forEach(s => {
       out.push("[ " + s.h.toUpperCase() + " ]", DASH);
       s.b.forEach(b => {
-        if (b.k === "fields") { const w = Math.min(24, Math.max(...b.rows.map(([a]) => a.length))); b.rows.forEach(([a, c]) => out.push(...wrap((a + ":").padEnd(w + 2), c))); }
+        if (b.k === "fields") { const w = Math.min(28, Math.max(...b.rows.map(([a]) => a.length))); b.rows.forEach(([a, c]) => out.push(...wrap((a + ":").padEnd(w + 2) + (a.length > w ? " " : ""), c))); }
         else if (b.k === "p") out.push(...wrap("", b.text), "");
         else if (b.k === "sub") out.push("", ...wrap("> ", b.text));
         else b.items.forEach(i => out.push(...wrap("  • ", i)));

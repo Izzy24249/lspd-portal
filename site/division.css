@@ -780,3 +780,7 @@ html,body.dc{overflow-x:hidden}
 .rp-m.big .rp-video{max-height:520px}.rp-m.big .rp-img{max-height:560px}
 .rp-m figcaption{display:flex;justify-content:space-between;align-items:center;gap:8px}
 .rp-big{font:600 11.5px Inter,sans-serif;padding:3px 8px;border-radius:6px;border:1px solid rgba(140,170,220,.25);background:transparent;color:#c8d3ea;cursor:pointer}.rp-big:hover{border-color:#7dd3fc}
+
+/* pictures attached to a report, under the paper */
+.rp-m figcaption span{color:#dbe6f5}
+.rp-nopic{margin:12px 0;padding:11px 14px;border:1px solid #7a5a1c;border-radius:10px;background:#2a200c;color:#ffdf9a;font-size:.88rem;line-height:1.45}

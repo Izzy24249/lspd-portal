@@ -487,9 +487,13 @@
     return out.length ? `<div class="rp-media"><b>📎 Attached media</b><div class="rp-mg">${out.join("")}</div></div>` : "";
   }
   document.addEventListener("click", e => { const b = e.target.closest && e.target.closest(".rp-big"); if (!b) return; const f = b.closest(".rp-m"); f.classList.toggle("big"); b.textContent = f.classList.contains("big") ? "⤡ Smaller" : "⤢ Bigger"; });
+  // pictures the officer attached (they live in the report's Discord post; the backend sends fresh links)
+  const PICS = {}, picsHTML = id => { const p = PICS[id]; if (!p) return "";
+    if (!p.list.length) return p.want ? `<div class="rp-nopic">📷 This report says ${esc(p.want)}, but the picture isn't in its Discord post. Ask the officer to edit the report and add it again.</div>` : "";
+    return `<div class="rp-media"><b>📷 Pictures</b><div class="rp-mg">${p.list.map(x => `<figure class="rp-m"><a href="${esc(x.url)}" target="_blank" rel="noopener noreferrer"><img class="rp-img" src="${esc(x.url)}" alt="${esc(x.label)}" loading="lazy" referrerpolicy="no-referrer"></a><figcaption><span>${esc(x.label)}</span><button type="button" class="rp-big" title="Make it bigger / smaller">⤢ Bigger</button></figcaption></figure>`).join("")}</div></div>`; };
   function showMedia(box, t) {
     if (!box || !box.isConnected) return; let mb = box.nextElementSibling; if (!(mb && mb.classList.contains("rp-media-wrap"))) { mb = document.createElement("div"); mb.className = "rp-media-wrap"; box.after(mb); }
-    const h = mediaHTML(t); if (mb.dataset.k !== h.length + "") { mb.innerHTML = h; mb.dataset.k = h.length + ""; }
+    const h = picsHTML(box.dataset.full) + mediaHTML(t); if (mb.dataset.k !== h.length + "") { mb.innerHTML = h; mb.dataset.k = h.length + ""; }
   }
   function fullReport(id, box) {
     const put = t => { if (box && box.isConnected) { box.innerHTML = linkHTML(paperText(t)); showMedia(box, t); } };
@@ -501,6 +505,7 @@
       if (!x.printed && x.data && x.form && window.CaseFile) {
         try { t = CaseFile.text(x.form, x.data, { dept: "LSPD " + DATA.division.name, doc: "Official " + (x.form.title || "report"), number: r.no, filedBy: r.author ? (r.author.callsign ? r.author.callsign + " | " : "") + r.author.name : "", date: r.at ? new Date(r.at).toLocaleDateString() : "" }); } catch (e) {}
       }
+      if (x.pics) { const w = Object.values((x.data && x.data.values) || {}).find(y => /^\d+ pictures? attached$/.test(String(y))); PICS[id] = { list: x.pics, want: w || "" }; }
       FULL[id] = t; put(FULL[id]); document.querySelectorAll(`[data-full="${CSS.escape(id)}"]`).forEach(b => { b.innerHTML = linkHTML(paperText(FULL[id])); showMedia(b, FULL[id]); });
     })
       .catch(e => put("Couldn't load the full report: " + e.message));

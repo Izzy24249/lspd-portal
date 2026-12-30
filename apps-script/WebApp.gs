@@ -21,7 +21,7 @@
  */
 
 // Bump when the website needs something new from this file. admin.html warns if this is behind.
-const BACKEND_VERSION = 212;
+const BACKEND_VERSION = 213;
 
 const PROPS_ = PropertiesService.getScriptProperties();
 const CONFIG_SHEET_ = "Portal Config";
@@ -1063,8 +1063,10 @@ function handleSubmit_(d) {
     if (cidX.rec) return cidUpdate_(form, webhook, cidX, first, d);                // "Save to Discord": edit the earlier post
   }
   if (EDIT && !cidX) {
-    const res = myReportSave_(form, webhook, EDIT, messages, first, values, repeaters, checklists, archiveCols);
-    if (res.ok && PX.pics.length) { const e = postPics_((webhookById_(EDIT.webhookId) || webhook).url, EDIT.threadId, PX.pics, embedColor, "✏️ **Pictures added** to " + title); if (e) res.warning = res.warning || e; }
+    let px = { warning: "", sent: [] }, had = []; try { had = JSON.parse(EDIT.data || "{}").pics || []; } catch (e) {}
+    if (PX.pics.length) px = postPics_((webhookById_(EDIT.webhookId) || webhook).url, EDIT.threadId, PX.pics, embedColor, "✏️ **Pictures added** to " + title);
+    const res = myReportSave_(form, webhook, EDIT, messages, first, values, repeaters, checklists, archiveCols, had.concat(px.sent));
+    if (res.ok && px.warning) res.warning = res.warning || px.warning;
     return res;
   }
   const r1 = discordPost_(webhook.url, first, null, cidX ? cidX.file : null);
@@ -1077,13 +1079,14 @@ function handleSubmit_(d) {
     if (!r.ok) { warning = "the case report posted, but part " + (i + 1) + " failed: " + r.error; break; }
   }
 
-  if (PX.pics.length) { const e = postPics_(webhook.url, threadId, PX.pics, embedColor, ""); if (e) warning = warning || e; }
+  let picPosts = [];   // which Discord messages hold this report's pictures, so the grading page can show them
+  if (PX.pics.length) { const px = postPics_(webhook.url, threadId, PX.pics, embedColor, ""); picPosts = px.sent; if (px.warning) warning = warning || px.warning; }
 
   // ---- archive + leaderboard (after Discord so a failed post isn't logged as filed; only this part waits in line) ----
   let logId = "";
   const saved = withLock_(() => {
     archiveRow_(form, archiveCols);
-    try { logId = actLog_(form, values, repeaters, archiveCols, { webhookId: webhook.id, threadId: threadId, messageId: r1.body && r1.body.id, content: first.content || "", title: first.thread_name || fillTemplate_(form.embedTitle || form.title, values) || form.title, report: cidX ? cidX.report : "", data: { values: values, repeaters: repeaters, checklists: checklists } }); } catch (e) {}
+    try { logId = actLog_(form, values, repeaters, archiveCols, { webhookId: webhook.id, threadId: threadId, messageId: r1.body && r1.body.id, content: first.content || "", title: first.thread_name || fillTemplate_(form.embedTitle || form.title, values) || form.title, report: cidX ? cidX.report : "", data: Object.assign({ values: values, repeaters: repeaters, checklists: checklists }, picPosts.length ? { pics: picPosts } : {}) }); } catch (e) {}
     const lb = form.leaderboard;
     if (lb && lb.enabled && lb.countField && str_(values[lb.countField])) {
       lbSheet_().appendRow([new Date(), form.id, "'" + str_(values[lb.countField])]);
@@ -3146,7 +3149,7 @@ function divReport_(d) {
   const form = getConfig_().forms.find(f => f.id === r.form);
   let data = null; try { data = r.data ? JSON.parse(r.data) : null; } catch (e) {}
   if (!data && form) { try { data = archiveLookup_(form, r); } catch (e) {} }
-  return { ok: true, report: r.report || r.summary, printed: /^={20,}/.test(r.report), data: data, form: form ? { id: form.id, title: form.title, blocks: form.blocks } : null };
+  return { ok: true, report: r.report || r.summary, printed: /^={20,}/.test(r.report), data: data, pics: reportPics_(r, data), form: form ? { id: form.id, title: form.title, textStyle: form.textStyle || "", blocks: form.blocks } : null };
 }
 function archiveLookup_(form, r) {
   const src = r.source.indexOf("import:") === 0 ? Number(r.source.split(":")[2]) : r.at;
@@ -3192,7 +3195,7 @@ function myReportOpen_(d) {
   return { ok: true, id: x.rec.id, form: x.rec.form, at: x.rec.at, title: x.rec.title, grade: x.rec.grade, data: data,
     canPost: !!(x.rec.messageId && webhookById_(x.rec.webhookId)) };
 }
-function myReportSave_(form, webhook, rec, messages, first, values, repeaters, checklists, cols) {
+function myReportSave_(form, webhook, rec, messages, first, values, repeaters, checklists, cols, pics) {
   const wh = webhookById_(rec.webhookId) || webhook, tz = Session.getScriptTimeZone();
   let warning = "";
   const embeds = JSON.parse(JSON.stringify(messages[0])), last = embeds[embeds.length - 1];
@@ -3220,7 +3223,7 @@ function myReportSave_(form, webhook, rec, messages, first, values, repeaters, c
     const sh = actSheet_();
     sh.getRange(rec.row, 4, 1, 4).setValues([[cellSafe_(caseF ? str_(values[caseF.id]) : rec.no), cellSafe_(clip_(title, 200)), JSON.stringify(people), cellSafe_(actSummary_(cols, people))]]);
     if (rec.grade === "R") sh.getRange(rec.row, 12, 1, 4).setValues([["", "", "", ""]]);   // "fix & refile": back in the queue to be graded again
-    const j = JSON.stringify({ values: values, repeaters: repeaters, checklists: checklists });
+    const j = JSON.stringify(Object.assign({ values: values, repeaters: repeaters, checklists: checklists }, pics && pics.length ? { pics: pics } : {}));
     sh.getRange(rec.row, 17, 1, 2).setValues([[cellSafe_(clip_(actFull_(cols), 45000)), j.length < 48000 ? cellSafe_(j) : ""]]);
     ACT_MEMO_ = null; divClearCache_();
     try { CacheService.getScriptCache().remove("promo_people"); } catch (e) {}
@@ -5121,11 +5124,11 @@ function picPrep_(fields, values, d, editing) {
   pics.forEach(p => { p.many = pics.filter(x => x.label === p.label).length > 1; });
   return { pics: pics };
 }
-function postPics_(url, threadId, pics, color, note) {   // returns a warning, or "" when they posted
+function postPics_(url, threadId, pics, color, note) {   // { warning: "" when they all posted, sent: [{ m: message id, l: [labels] }] }
   const groups = []; let g = [], size = 0;                 // a few at a time, so one post never gets too big
   pics.forEach(p => { const n = p.blob.getBytes().length; if (g.length && (g.length >= 4 || size + n > 3500000)) { groups.push(g); g = []; size = 0; } g.push(p); size += n; });
   if (g.length) groups.push(g);
-  let lost = 0, why = "";
+  let lost = 0, why = ""; const sent = [];
   groups.forEach((list, gi) => {
     const name = p => "📸 " + p.label + (p.many ? " " + p.n : ""), files = list.map(p => p.blob), text = gi === 0 && note ? clip_(note, 1000) : "";
     const send = body => { Utilities.sleep(400); try { return discordPost_(url, Object.assign({ allowed_mentions: { parse: [] } }, body), threadId, files); } catch (e) { return { ok: false, error: errMsg_(e) }; } };
@@ -5133,13 +5136,30 @@ function postPics_(url, threadId, pics, color, note) {   // returns a warning, o
     let r = send(cards);
     if (!r.ok) { Utilities.sleep(1200); r = send(cards); }
     // Discord's answer shows what it kept: every card has to have come back with a real picture address
-    if (r.ok && r.body && (r.body.embeds || []).filter(e => e.image && /^https?:/.test(str_(e.image.url))).length === list.length) return;
+    if (r.ok && r.body && (r.body.embeds || []).filter(e => e.image && /^https?:/.test(str_(e.image.url))).length === list.length) { sent.push({ m: str_(r.body.id), l: list.map(p => p.label) }); return; }
     if (r.ok && r.body && r.body.id) { try { UrlFetchApp.fetch(url.split("?")[0] + "/messages/" + r.body.id + (threadId ? "?thread_id=" + threadId : ""), { method: "delete", muteHttpExceptions: true }); } catch (e) {} }   // take the empty cards back down
     r = send({ content: clip_((text ? text + "\n" : "") + list.map(name).join(" · "), 1900) });                      // second way: as plain attachments
-    if (r.ok && r.body && (r.body.attachments || []).length >= list.length) return;
+    if (r.ok && r.body && (r.body.attachments || []).length >= list.length) { sent.push({ m: str_(r.body.id), l: list.map(p => p.label) }); return; }
     lost += list.length; why = r.ok ? "Discord took the post but not the picture" : r.error;
   });
-  return lost ? "the report posted, but " + (lost === 1 ? "a picture" : lost + " pictures") + " didn't. Add " + (lost === 1 ? "it" : "them") + " as a reply in Discord. (" + clip_(why, 160) + ")" : "";
+  const warning = lost ? "the report posted, but " + (lost === 1 ? "a picture" : lost + " pictures") + " didn't. Add " + (lost === 1 ? "it" : "them") + " as a reply in Discord. (" + clip_(why, 160) + ")" : "";
+  return { warning: warning, sent: sent };
+}
+// Fresh links to a report's pictures. Discord's picture links stop working after about a day, so they're looked up when the report is opened.
+function reportPics_(r, data) {
+  const list = data && Array.isArray(data.pics) ? data.pics.slice(0, 20) : []; if (!list.length) return [];
+  const cache = CacheService.getScriptCache(), key = "rpics_" + r.id + "_" + list.map(x => str_(x.m).slice(-6)).join(""), hit = cache.get(key);
+  if (hit) { try { return JSON.parse(hit); } catch (e) {} }
+  const wh = webhookById_(r.webhookId); if (!wh) return [];
+  const out = [], base = wh.url.split("?")[0], tq = r.threadId ? "?thread_id=" + r.threadId : "";
+  list.forEach(x => { try {
+    if (!/^\d{5,25}$/.test(str_(x.m))) return;
+    const res = UrlFetchApp.fetch(base + "/messages/" + x.m + tq, { muteHttpExceptions: true }); if (res.getResponseCode() !== 200) return;
+    const m = JSON.parse(res.getContentText()), urls = (m.embeds || []).map(e => e.image && e.image.url).concat((m.attachments || []).map(a => a.url)).filter(u => /^https:/.test(str_(u)));
+    urls.filter((u, i) => urls.indexOf(u) === i).forEach((u, i) => out.push({ label: str_((x.l || [])[i]) || "Picture", url: u }));
+  } catch (e) {} });
+  if (out.length) { try { cache.put(key, JSON.stringify(out), 3600); } catch (e) {} }
+  return out;
 }
 
 // The upload is put together by hand: Apps Script's own version of it reached Discord without the pictures.
