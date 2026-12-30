@@ -21,7 +21,7 @@
  */
 
 // Bump when the website needs something new from this file. admin.html warns if this is behind.
-const BACKEND_VERSION = 211;
+const BACKEND_VERSION = 212;
 
 const PROPS_ = PropertiesService.getScriptProperties();
 const CONFIG_SHEET_ = "Portal Config";
@@ -1909,32 +1909,36 @@ function logSections_(form, values, checklists, repeaters) {
       if (tot && rows.length > 1 && (mo || fine)) sec(T).items.push("Total: " + [mo ? mo + " months" : "", fine ? "$" + fine.toLocaleString("en-US") : ""].filter(Boolean).join(" · "));
     } else if (b.type === "longtext") {
       const v = str_(values[b.id]).substring(0, b.maxLength || 8000);
-      if (v) sec(T).text = url(titleWord_(b.title || "Notes"), v);
+      if (v) { const n = links.length, x = sec(T); x.text = url(titleWord_(b.title || "Notes"), v); if (b.followUp) { x.own = true; x.links = links.splice(n); } }   // the narrative goes in its own post
       if (head === START || !/scene|fault|force|footage|arrest|charges/i.test(head)) cur = "OUTCOME";   // boxes that follow a write-up (action taken, fine, arrest made…)
     }
   });
   return { secs: secs.filter(s => s.rows.length || s.items.length || s.text), links: links };
 }
 function logMessages_(form, values, checklists, repeaters, title, color, extras) {
-  const r = logSections_(form, values, checklists, repeaters), RULE = "-".repeat(56), MAX = 3900;
-  const parts = [];
-  r.secs.forEach(s => {
-    // line the answers up; one very long question doesn't push all the others across
-    const w = Math.max.apply(null, [0].concat(s.rows.map(x => x[0].length).filter(n => n <= 30))) + 2;
-    const lines = s.rows.map(x => (x[0] + ":").padEnd(w) + (x[0].length + 1 >= w ? " " : "") + x[1]).concat(s.items.map(x => "  • " + x)), body = lines.concat(s.text ? [s.text] : []).join("\n");
-    chunk_(body, MAX - 200).forEach((p, i) => parts.push("[ " + s.title + (i ? " (CONTINUED)" : "") + " ]\n" + RULE + "\n" + p));
-  });
-  const cards = []; let cur = "";
-  parts.forEach(p => { if (cur && cur.length + p.length + 2 > MAX) { cards.push(cur); cur = ""; } cur += (cur ? "\n\n" : "") + p; });
-  if (cur) cards.push(cur);
-  const embeds = cards.map(c => ({ description: "```\n" + c + "\n```", color: color }));
-  if (r.links.length) chunk_(r.links.map(l => "**" + clip_(l.label, 80) + "**\n" + l.url).join("\n"), 3900).forEach((p, i) => embeds.push(Object.assign({ description: p, color: color }, i ? {} : { title: "🔗 Links" })));
-  if (!embeds.length) embeds.push({ description: "—", color: color });
-  embeds[0].title = title; if (extras.thumbnail) embeds[0].thumbnail = extras.thumbnail;
-  const last = embeds[embeds.length - 1]; last.footer = extras.footer; if (extras.timestamp) last.timestamp = extras.timestamp;
-  const out = []; let msg = [], size = 0;                                          // Discord: about 6000 characters per post
-  embeds.forEach(e => { const n = e.description.length + (e.title || "").length + ((e.footer && e.footer.text) || "").length; if (msg.length && size + n > 5800) { out.push(msg); msg = []; size = 0; } msg.push(e); size += n; });
-  out.push(msg);
+  const all = logSections_(form, values, checklists, repeaters), RULE = "-".repeat(56), MAX = 3900, out = [];
+  // one post (or more, if it's really long) from a set of sections and the links that belong to them
+  const post = (secs, links, head) => {
+    const parts = [], cards = []; let cur = "";
+    secs.forEach(s => {
+      // line the answers up; one very long question doesn't push all the others across
+      const w = Math.max.apply(null, [0].concat(s.rows.map(x => x[0].length).filter(n => n <= 30))) + 2;
+      const lines = s.rows.map(x => (x[0] + ":").padEnd(w) + (x[0].length + 1 >= w ? " " : "") + x[1]).concat(s.items.map(x => "  • " + x)), body = lines.concat(s.text ? [s.text] : []).join("\n");
+      chunk_(body, MAX - 200).forEach((p, i) => parts.push("[ " + s.title + (i ? " (CONTINUED)" : "") + " ]\n" + RULE + "\n" + p));
+    });
+    parts.forEach(p => { if (cur && cur.length + p.length + 2 > MAX) { cards.push(cur); cur = ""; } cur += (cur ? "\n\n" : "") + p; });
+    if (cur) cards.push(cur);
+    const embeds = cards.map(c => ({ description: "```\n" + c + "\n```", color: color }));
+    if (links.length) chunk_(links.map(l => "**" + clip_(l.label, 80) + "**\n" + l.url).join("\n"), 3900).forEach((p, i) => embeds.push(Object.assign({ description: p, color: color }, i ? {} : { title: "🔗 Links" })));
+    if (!embeds.length) embeds.push({ description: "—", color: color });
+    if (head) { embeds[0].title = title; if (extras.thumbnail) embeds[0].thumbnail = extras.thumbnail; }
+    const last = embeds[embeds.length - 1]; last.footer = extras.footer; if (extras.timestamp) last.timestamp = extras.timestamp;
+    let msg = [], size = 0;                                                       // Discord: about 6000 characters per post
+    embeds.forEach(e => { const n = e.description.length + (e.title || "").length + ((e.footer && e.footer.text) || "").length; if (msg.length && size + n > 5800) { out.push(msg); msg = []; size = 0; } msg.push(e); size += n; });
+    out.push(msg);
+  };
+  post(all.secs.filter(s => !s.own), all.links, true);
+  all.secs.filter(s => s.own).forEach(s => post([s], s.links || [], false));
   return out;
 }
 
