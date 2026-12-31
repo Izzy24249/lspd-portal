@@ -3350,10 +3350,12 @@ function botInfo_(fresh) {
   const app = get("/oauth2/applications/@me"), appId = app.j && app.j.id ? str_(app.j.id) : str_(me.j.id), guild = discordStatus_().guildId;
   const flat = (list, scope) => { const out = []; (list || []).forEach(cm => { if (cm.type && cm.type !== 1) { out.push({ name: cm.name, desc: cm.type === 2 ? "Right-click a member → Apps" : "Right-click a message → Apps", opts: "", scope: scope }); return; }
     const subs = (cm.options || []).filter(o => o.type === 1 || o.type === 2);
-    const optStr = o => (o.options || []).filter(x => x.type > 2).map(x => (x.required ? "<" : "[") + x.name + (x.required ? ">" : "]")).join(" ");
-    if (!subs.length) out.push({ name: cm.name, desc: str_(cm.description), opts: optStr(cm), scope: scope });
-    subs.forEach(sb => { if (sb.type === 1) out.push({ name: cm.name + " " + sb.name, desc: str_(sb.description), opts: optStr(sb), scope: scope });
-      else (sb.options || []).forEach(x => out.push({ name: cm.name + " " + sb.name + " " + x.name, desc: str_(x.description), opts: optStr(x), scope: scope })); }); }); return out; };
+    const T = { 3: "text", 4: "number", 5: "yes/no", 6: "member", 7: "channel", 8: "role", 9: "member or role", 10: "number", 11: "file" };
+    const optL = o => (o.options || []).filter(x => x.type > 2).map(x => ({ n: str_(x.name), d: str_(x.description), r: !!x.required, t: T[x.type] || "", c: (x.choices || []).map(ch => str_(ch.name)).slice(0, 25) }));
+    const row = (name, desc, o) => { const L = optL(o); return { name: name, desc: str_(desc), opts: L.map(x => (x.r ? "<" : "[") + x.n + (x.r ? ">" : "]")).join(" "), o: L, scope: scope }; };
+    if (!subs.length) out.push(row(cm.name, cm.description, cm));
+    subs.forEach(sb => { if (sb.type === 1) out.push(row(cm.name + " " + sb.name, sb.description, sb));
+      else (sb.options || []).forEach(x => out.push(row(cm.name + " " + sb.name + " " + x.name, x.description, x))); }); }); return out; };
   const g = get("/applications/" + appId + "/commands"), gg = guild ? get("/applications/" + appId + "/guilds/" + guild + "/commands") : { c: 0, j: [] };
   let cmds = []; if (g.c === 200) cmds = cmds.concat(flat(g.j, "everywhere")); if (gg.c === 200) cmds = cmds.concat(flat(gg.j, "LSPD server"));
   cmds.sort((a, b) => a.name.localeCompare(b.name));

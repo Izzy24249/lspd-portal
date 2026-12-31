@@ -2096,22 +2096,41 @@ h("p", { class: "help", text: "Off until you tick it. When switched on (with a b
 
 /* ---------------- MDT DISCORD BOT: every slash command it has (owner) ---------------- */
 // the commands from LSPD Utility, shown when Discord can't be reached (the live list replaces it)
+// options marked "?" weren't visible in the video (Discord only showed "+1 optional"): the live list fills them in
+const BCR = (n, d, t) => ({ n: n, d: d || "", r: true, t: t || "" }), BCO = (n, d, t) => ({ n: n, d: d || "", r: false, t: t || "" });
+const BCEV = [BCO("evidence_2", "Additional evidence attachment", "file"), BCO("evidence_3", "Additional evidence attachment", "file"), BCO("evidence_4", "Additional evidence attachment", "file")];
 const BOT_CMDS_SEEN = [
-  ["about", "Display bot statistics"], ["add", "Add a member to this ticket."], ["applications panel", "Send the persistent applications panel."],
-  ["db_health", "Check the punishment evidence CDN health endpoint."], ["loa history", "View a member's LOA history"], ["loa setup", "Post the LOA request panel in this channel"],
-  ["ping", "Get the bots ping."], ["poll", "Create a persistent poll"], ["punishment all-records", "View every punishment record"],
-  ["punishment blacklist", "Insert a blacklist punishment by user ID"], ["punishment clear", "Clear a user's entire punishment record"],
-  ["punishment inactive", "Mass inactive punishments by user IDs"], ["punishment issue", "Issue a punishment to a member"],
-  ["punishment record", "View a member's punishment history"], ["punishment update", "Update an existing punishment case"],
+  ["about", "Display bot statistics"], ["add", "Add a member to this ticket."],
+  ["applications panel", "Send the persistent applications panel.", [BCR("panel"), BCR("channel", "", "channel"), BCO("fallback_review_channel", "Used only for applications without review_channel_id set.", "channel")]],
+  ["db_health", "Check the punishment evidence CDN health endpoint."],
+  ["loa history", "View a member's LOA history", [BCO("?", "1 optional option (name not shown)")]], ["loa setup", "Post the LOA request panel in this channel"],
+  ["ping", "Get the bots ping."],
+  ["poll", "Create a persistent poll", [BCR("question", "The poll question"), BCR("options"), BCR("duration"), BCO("ping", "Optional role to ping when the poll is posted", "role")]],
+  ["punishment all-records", "View every punishment record"],
+  ["punishment blacklist", "Insert a blacklist punishment by user ID", [BCR("user_id"), BCR("length"), BCR("reason"), BCR("evidence_1", "Please attach a file", "file")].concat(BCEV, [BCO("evidence_link", "Evidence link"), BCO("note", "Optional internal note")])],
+  ["punishment clear", "Clear a user's entire punishment record"],
+  ["punishment inactive", "Mass inactive punishments by user IDs", [BCR("user_ids"), BCR("type"), BCR("reason"), BCR("evidence_1", "Please attach a file", "file")].concat(BCEV, [BCO("evidence_5", "Additional evidence attachment", "file"), BCO("note", "Optional internal note")])],
+  ["punishment issue", "Issue a punishment to a member", [BCR("member", "Who is receiving this punishment?", "member"), BCR("punishment"), BCR("reason"), BCR("length"), BCR("evidence", "Please attach a file", "file"),
+    BCO("note", "Internal IA-only note (never shown to member)")].concat(BCEV, [BCO("evidence_link", "External evidence link (e.g. Medal.tv clip)"), BCO("dm_member", "Whether the punished member should receive a DM", "yes/no"),
+    BCO("demotion", "New rank (Demotion only)"), BCO("alternative", "Alternative punishment description (Alternative only)")])],
+  ["punishment record", "View a member's punishment history", [BCR("member", "", "member")]],
+  ["punishment update", "Update an existing punishment case", [BCR("member", "", "member"), BCR("case_id"), BCR("update_reason"), BCO("punishment", "Change the punishment type"), BCO("reason", "Update the reason"), BCO("length", "Update the length"),
+    BCO("evidence_link", "Append an additional evidence link"), BCO("alternative", "Update the alternative punishment (Alternative only)"), BCO("demotion", "Update the demotion rank (Demotion only)")]],
   ["ra clear", "⚠️ Delete ALL stored RA data (admin only)"], ["ra panel", "Post the RA request panel"], ["ra pull_logs", "Pull all FTO ride-along data"],
   ["remove", "Remove a member from this channel."], ["rename", "Rename the channel this command is used in."], ["resign", "Submit your resignation notice."],
-  ["role connect", "If a member has one role, automatically give them another."], ["role join", "Add or remove a role given to every member on join."],
-  ["role manage", "Assign or remove a role from a member."], ["role persist", "Give a member this role again when they rejoin."],
+  ["role connect", "If a member has one role, automatically give them another.", [BCR("has", "", "role"), BCR("gets", "", "role")]],
+  ["role join", "Add or remove a role given to every member on join.", [BCR("action"), BCR("role", "", "role")]],
+  ["role manage", "Assign or remove a role from a member.", [BCR("action"), BCR("member", "", "member"), BCR("role", "", "role")]],
+  ["role persist", "Give a member this role again when they rejoin.", [BCR("member", "", "member"), BCR("role", "", "role")]],
   ["rosterpanel", "Send the LSPD Roster Request panel."], ["servers", "List servers the bot is in and optionally leave one."],
-  ["stickedmessages remove", "Remove the sticked message from a channel."], ["stickedmessages set", "Set the sticked message for a channel."],
-  ["stickedmessages show", "Show the sticked message configured for a channel."], ["temprole", "Manage temporary roles."],
-  ["ticket panel", "Send ticket panel"], ["untimeout", "Remove timeout (communication disabled) from a member."], ["votes", "View who voted for what in a poll"]
-].map(x => ({ name: x[0], desc: x[1], opts: "" }));
+  ["stickedmessages remove", "Remove the sticked message from a channel.", [BCO("channel", "", "channel")]],
+  ["stickedmessages set", "Set the sticked message for a channel.", [BCR("message", "The message the bot should keep posting at the bottom."), BCO("?", "1 optional option (name not shown, likely the channel)")]],
+  ["stickedmessages show", "Show the sticked message configured for a channel.", [BCO("channel", "The channel to check. Defaults to this channel.", "channel")]],
+  ["temprole", "Manage temporary roles.", [BCR("action"), BCR("member", "", "member"), BCR("role", "", "role"), BCO("duration", "Duration (e.g. 30m, 12h, 7d, 60d) — required for 'add'")]],
+  ["ticket panel", "Send ticket panel"],
+  ["untimeout", "Remove timeout (communication disabled) from a member.", [BCR("member", "", "member"), BCO("reason")]],
+  ["votes", "View who voted for what in a poll", [BCR("message_id")]]
+].map(x => ({ name: x[0], desc: x[1], o: x[2] || [], opts: (x[2] || []).map(y => (y.r ? "<" : "[") + y.n + (y.r ? ">" : "]")).join(" ") }));
 const BOT_GROUPS = [["punishment", "Punishments"], ["loa", "Leave of absence"], ["resign", "Leave of absence"], ["ra", "Ride-alongs (FTO)"], ["role", "Roles"], ["temprole", "Roles"], ["untimeout", "Roles"],
   ["ticket", "Tickets & channels"], ["add", "Tickets & channels"], ["remove", "Tickets & channels"], ["rename", "Tickets & channels"], ["applications", "Panels"], ["rosterpanel", "Panels"],
   ["poll", "Polls"], ["votes", "Polls"], ["stickedmessages", "Sticky messages"]];
@@ -2120,7 +2139,7 @@ function botCmdSec(hasToken) {
   const draw = (info, err) => {
     box.innerHTML = "";
     const live = info && info.live, list = live ? info.commands : BOT_CMDS_SEEN, q = box._q || "";
-    const shown = list.filter(c => !q || (c.name + " " + c.desc).toLowerCase().includes(q.toLowerCase()));
+    const shown = list.filter(c => !q || (c.name + " " + c.desc + " " + optTxt(c)).toLowerCase().includes(q.toLowerCase()));
     const grp = c => { const f = c.name.split(" ")[0]; const g = BOT_GROUPS.find(x => x[0] === f); return g ? g[1] : "Utility"; };
     const groups = {}; shown.forEach(c => (groups[grp(c)] = groups[grp(c)] || []).push(c));
     const order = ["Punishments", "Leave of absence", "Ride-alongs (FTO)", "Roles", "Tickets & channels", "Panels", "Polls", "Sticky messages", "Utility"];
@@ -2131,12 +2150,17 @@ function botCmdSec(hasToken) {
         info && info.bot ? h("div", { style: "display:flex;gap:8px;align-items:center" }, info.bot.avatar ? h("img", { src: info.bot.avatar, alt: "", style: "width:28px;height:28px;border-radius:50%" }) : null,
           h("b", { text: info.bot.name }), h("span", { class: "help", text: info.bot.inServer === false ? "· not in the LSPD server" : info.bot.inServer ? "· in the LSPD server ✓" : "" })) : null,
         search, hasToken ? h("button", { class: "btn ghost sm", onclick: () => load(true) }, "Refresh from Discord") : null),
-      h("div", { class: "help", text: err ? err + " Showing the commands from the LSPD Utility screenshots." : live ? "Live from Discord · " + new Date(info.at).toLocaleString() : hasToken ? "Loading from Discord…" : "No bot token saved yet: these are the LSPD Utility commands from the screenshots." }));
+      h("div", { class: "help", text: err ? err + " Showing the commands from your screenshots and video." : live ? "Live from Discord · " + new Date(info.at).toLocaleString() : hasToken ? "Loading from Discord…" : "No bot token saved yet: these are the LSPD Utility commands from your screenshots and video." }));
     order.filter(g => groups[g]).forEach(g => {
       box.append(h("div", { style: "border:1px solid var(--line,rgba(255,255,255,.12));border-radius:10px;overflow:hidden" },
         h("div", { style: "padding:7px 12px;font-weight:700;letter-spacing:.04em;background:rgba(255,255,255,.04)", text: g + " · " + groups[g].length }),
-        ...groups[g].map(c => h("div", { style: "display:grid;grid-template-columns:minmax(150px,240px) 1fr;gap:12px;padding:8px 12px;border-top:1px solid var(--line,rgba(255,255,255,.08))" },
-          h("code", { style: "font-size:13px;white-space:normal", text: "/" + c.name + (c.opts ? " " + c.opts : "") }), h("span", { class: "help", style: "margin:0", text: c.desc || "—" })))));
+        ...groups[g].map(c => h("div", { style: "display:grid;grid-template-columns:minmax(150px,240px) 1fr;gap:12px;padding:9px 12px;border-top:1px solid var(--line,rgba(255,255,255,.08))" },
+          h("code", { style: "font-size:13px;white-space:normal;font-weight:700", text: "/" + c.name }),
+          h("div", { style: "display:grid;gap:6px;min-width:0" }, h("span", { class: "help", style: "margin:0", text: c.desc || "—" }),
+            (c.o || []).length ? h("div", { style: "display:grid;gap:3px" }, ...c.o.map(o => h("div", { style: "display:flex;gap:8px;align-items:baseline;flex-wrap:wrap;font-size:12.5px" },
+              h("code", { style: "padding:1px 7px;border-radius:5px;border:1px solid " + (o.r ? "rgba(96,165,250,.55)" : "rgba(255,255,255,.18)") + ";background:" + (o.r ? "rgba(59,130,246,.12)" : "transparent"), text: o.n === "?" ? "+1 optional" : o.n }),
+              h("small", { style: "opacity:.75", text: [o.r ? "required" : "optional", o.t].filter(Boolean).join(" · ") }),
+              o.d ? h("span", { class: "help", style: "margin:0", text: "— " + o.d + ((o.c || []).length ? " (" + o.c.join(", ") + ")" : "") }) : ((o.c || []).length ? h("span", { class: "help", style: "margin:0", text: "— " + o.c.join(", ") }) : null)))) : null)))));
     });
     if (!shown.length) box.append(h("div", { class: "help", text: "No command matches." }));
   };
