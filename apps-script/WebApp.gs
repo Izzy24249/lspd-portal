@@ -21,7 +21,7 @@
  */
 
 // Bump when the website needs something new from this file. admin.html warns if this is behind.
-const BACKEND_VERSION = 216;
+const BACKEND_VERSION = 217;
 
 const PROPS_ = PropertiesService.getScriptProperties();
 const CONFIG_SHEET_ = "Portal Config";
@@ -3150,10 +3150,10 @@ function threadTagSwap_(threadId, offId, onId) {
   const tok = PROPS_.getProperty("BOT_TOKEN"); if (!tok) return "the tag wasn't changed: no MDT bot token is set (Admin → Extras)";
   if (!threadId) return "the tag wasn't changed: this report's forum post wasn't recorded"; if (!onId) return "the tag wasn't changed: set this division's Command Review tag ID in Admin";
   try { const H = { Authorization: "Bot " + tok };
-    const g = UrlFetchApp.fetch("https://discord.com/api/v10/channels/" + threadId, { headers: H, muteHttpExceptions: true });
+    const g = botFetch_("/channels/" + threadId, { headers: H, muteHttpExceptions: true });
     if (g.getResponseCode() !== 200) return "the tag wasn't changed: Discord said " + g.getResponseCode() + (g.getResponseCode() === 403 || g.getResponseCode() === 404 ? " (is the bot in the server and allowed in that forum?)" : "");
     let tags = (JSON.parse(g.getContentText()).applied_tags || []).filter(t => t !== offId && t !== onId); tags.push(onId); tags = tags.slice(-5);
-    const r = UrlFetchApp.fetch("https://discord.com/api/v10/channels/" + threadId, { method: "patch", contentType: "application/json", headers: H, muteHttpExceptions: true, payload: JSON.stringify({ applied_tags: tags }) });
+    const r = botFetch_("/channels/" + threadId, { method: "patch", contentType: "application/json", headers: H, muteHttpExceptions: true, payload: JSON.stringify({ applied_tags: tags }) });
     if (r.getResponseCode() !== 200) return "the tag wasn't changed: Discord said " + r.getResponseCode() + (r.getResponseCode() === 403 ? " (the bot needs Manage Threads / Manage Posts in that forum)" : r.getResponseCode() === 400 ? " (check the tag IDs belong to that forum)" : "");
     return "";
   } catch (e) { return "the tag wasn't changed: " + errMsg_(e); }
@@ -3355,12 +3355,20 @@ const CHECKS_ = ["ID", "Created", "Title", "By", "Questions (JSON)", "Pass %", "
 const RESULTS_ = ["Check ID", "When", "Officer ID", "Officer", "Score", "Out Of", "Passed"];
 function me_(acct) { const p = acctProfile_(acct); return { id: acct.id, name: ((p.title || "Officer") + " " + voiceLast_(p.name || "")).trim(), cs: p.callsign || "", level: p.level, lv: LEVELS_.indexOf(p.level) }; }
 const atLeast_ = (m, lv) => m.lv >= LEVELS_.indexOf(lv);
+// every call made AS THE BOT goes through the site's own relay (functions/api/discord): Discord refuses bot calls that don't
+// identify themselves as a bot, and Apps Script can't change how it identifies itself. (Webhooks and sign-in aren't affected.)
+const BOT_RELAY_ = "https://lspdisthebest.net/api/discord";
+function botFetch_(path, opts) {
+  const r = UrlFetchApp.fetch(BOT_RELAY_ + path, Object.assign({ muteHttpExceptions: true, followRedirects: false }, opts)), h = r.getHeaders();
+  if (!Object.keys(h).some(k => k.toLowerCase() === "x-lspd-relay")) throw new Error("the site's Discord connection didn't answer (HTTP " + r.getResponseCode() + "). Check that the latest site version is published and Cloudflare isn't blocking /api/discord");
+  return r;
+}
 // --- Discord DMs: only when switched on AND a bot token is saved (Admin → Officer Accounts, owner) ---
 // --- the MDT's Discord bot (owner, Admin -> Officer Accounts): who it is and every slash command it has ---
 function botInfo_(fresh) {
   const tok = PROPS_.getProperty("BOT_TOKEN"); if (!tok) return { ok: true, hasToken: false };
   const c = CacheService.getScriptCache(); if (!fresh) { const hit = c.get("bot_info"); if (hit) { try { return JSON.parse(hit); } catch (e) {} } }
-  const H = { headers: { Authorization: "Bot " + tok }, muteHttpExceptions: true }, get = u => { const r = UrlFetchApp.fetch("https://discord.com/api/v10" + u, H); return { c: r.getResponseCode(), j: (() => { try { return JSON.parse(r.getContentText()); } catch (e) { return null; } })() }; };
+  const H = { headers: { Authorization: "Bot " + tok }, muteHttpExceptions: true }, get = u => { const r = botFetch_(u, H); return { c: r.getResponseCode(), j: (() => { try { return JSON.parse(r.getContentText()); } catch (e) { return null; } })() }; };
   const me = get("/users/@me"); if (me.c === 401) return { ok: true, hasToken: true, error: "Discord says the saved bot token isn't valid (it may have been reset). Paste the new one." };
   if (me.c !== 200 || !me.j) return { ok: true, hasToken: true, error: "Couldn't reach Discord (" + me.c + ")." };
   const app = get("/oauth2/applications/@me"), appId = app.j && app.j.id ? str_(app.j.id) : str_(me.j.id), guild = discordStatus_().guildId;
@@ -3386,10 +3394,10 @@ function dm_(discordId, text) {
   if (!dmOn_() || !/^\d{15,21}$/.test(str_(discordId))) return false;
   try {
     const H = { Authorization: "Bot " + PROPS_.getProperty("BOT_TOKEN") };
-    const ch = UrlFetchApp.fetch("https://discord.com/api/v10/users/@me/channels", { method: "post", contentType: "application/json", headers: H, payload: JSON.stringify({ recipient_id: str_(discordId) }), muteHttpExceptions: true });
+    const ch = botFetch_("/users/@me/channels", { method: "post", contentType: "application/json", headers: H, payload: JSON.stringify({ recipient_id: str_(discordId) }), muteHttpExceptions: true });
     if (ch.getResponseCode() !== 200) return false;
     const id = JSON.parse(ch.getContentText()).id;
-    return UrlFetchApp.fetch("https://discord.com/api/v10/channels/" + id + "/messages", { method: "post", contentType: "application/json", headers: H, payload: JSON.stringify({ content: clip_(text, 1900), allowed_mentions: { parse: [] } }), muteHttpExceptions: true }).getResponseCode() === 200;
+    return botFetch_("/channels/" + id + "/messages", { method: "post", contentType: "application/json", headers: H, payload: JSON.stringify({ content: clip_(text, 1900), allowed_mentions: { parse: [] } }), muteHttpExceptions: true }).getResponseCode() === 200;
   } catch (e) { return false; }
 }
 // =====================================================================
@@ -7482,8 +7490,8 @@ function rqApi_(method, path, body, why) {   // why = who did it, shown as the r
   try {
     const o = { method: method, headers: { Authorization: "Bot " + tok }, muteHttpExceptions: true }; if (body) { o.contentType = "application/json"; o.payload = JSON.stringify(body); }
     if (why) o.headers["X-Audit-Log-Reason"] = encodeURIComponent(clip_(why, 160)).slice(0, 500).replace(/%[^%]{0,1}$/, "");
-    const r = UrlFetchApp.fetch("https://discord.com/api/v10" + path, o), c = r.getResponseCode(); let j = null; try { j = JSON.parse(r.getContentText()); } catch (e) {}
-    return { c: c, j: j, why: c >= 200 && c < 300 ? "" : c === 401 ? "Discord says the saved bot token isn't valid" : c === 429 ? "Discord is rate limiting the bot, try again in a minute" : "Discord said " + c + (j && j.message ? " (" + clip_(str_(j.message), 120) + ")" : "") };
+    const r = botFetch_(path, o), c = r.getResponseCode(); let j = null; try { j = JSON.parse(r.getContentText()); } catch (e) {}
+    return { c: c, j: j, why: c >= 200 && c < 300 ? "" : Number(j && j.code) === 40333 ? "Discord's network turned the call away before checking any permissions" : c === 401 ? "Discord says the saved bot token isn't valid" : c === 429 ? "Discord is rate limiting the bot, try again in a minute" : "Discord said " + c + (j && j.message ? " (" + clip_(str_(j.message), 120) + ")" : "") };
   } catch (e) { return { c: 0, j: null, why: "Discord couldn't be reached: " + errMsg_(e) }; }
 }
 // all the words in a post, whichever way the bot built it (plain text, embeds, or the newer containers)
@@ -7594,7 +7602,7 @@ function rqBoard_() {
   const log = rqLog_(), list = []; let before = "", derr = "", poster = "";
   for (let p = 0; p < 3; p++) {   // the newest 300 posts in the channel
     const r = rqApi_("get", "/channels/" + RQ_CHANNEL_ + "/messages?limit=100" + (before ? "&before=" + before : ""));
-    if (r.c !== 200 || !Array.isArray(r.j)) { derr = r.why + (r.c === 403 || r.c === 404 ? ". The MDT bot needs View Channel and Read Message History in the roster request channel." : ""); break; }
+    if (r.c !== 200 || !Array.isArray(r.j)) { derr = r.why + (r.c === 404 || (r.c === 403 && Number(r.j && r.j.code) >= 50000) ? ". The MDT bot needs View Channel and Read Message History in the roster request channel." : ""); break; }
     r.j.forEach(m => { const q = rqParse_(m); if (q) { list.push(q); poster = poster || str_(m.author && m.author.id); } }); if (r.j.length < 100) break; before = str_(r.j[r.j.length - 1].id);
   }
   const removed = {}; try { obrEntries_().forEach(e => { if (e.status === "removed" && e.id) removed[e.id] = Math.max(removed[e.id] || 0, e.doneAt); }); } catch (e) {}

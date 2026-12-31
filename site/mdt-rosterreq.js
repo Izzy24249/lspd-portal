@@ -10,7 +10,7 @@
   async function call(action, extra) {
     const r = await Portal.post(Object.assign({ action: action, session: M().session }, extra || {})).catch(() => null);
     if (!r) return { ok: false, error: "Couldn't reach the server." };
-    if (r.error === "AUTH") r.error = r.message ? "This page needs WebApp.gs version 216. Paste the new version into Apps Script and deploy it." : "Your MDT session expired. Sign on again.";
+    if (r.error === "AUTH") r.error = r.message ? "This page needs WebApp.gs version 217. Paste the new version into Apps Script and deploy it." : "Your MDT session expired. Sign on again.";
     return r;
   }
   function load() { if (LOADING) return; LOADING = true; call("rqBoard").then(r => { LOADING = false; if (r.ok || !B || !B.ok) B = r; else M().toast(r.error); redraw(); checks(); }); }
