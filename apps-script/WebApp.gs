@@ -21,7 +21,7 @@
  */
 
 // Bump when the website needs something new from this file. admin.html warns if this is behind.
-const BACKEND_VERSION = 225;
+const BACKEND_VERSION = 226;
 
 const PROPS_ = PropertiesService.getScriptProperties();
 const CONFIG_SHEET_ = "Portal Config";
@@ -3111,7 +3111,9 @@ function divGrade_(d, me) {
   actSheet_().getRange(rec.row, 12, 1, 4).setValues([[grade, clear ? "" : cellSafe_(by), cellSafe_(comments), clear ? "" : new Date()]]);
   divClearCache_();
   logAdmin_(me.username, "division grade", (rec.no || rec.title) + " -> " + (grade || "cleared"));
-  if (grade) try { const au = (rec.people || [])[0]; if (au && au.i) dm_(au.i, (grade === "R" ? "↩️ Your report **" + (rec.no || rec.title) + "** was returned for correction by " + by : "🏅 Your report **" + (rec.no || rec.title) + "** was graded **" + grade + "** by " + by) + (comments ? "\n> " + clip_(comments, 400) : "")); } catch (e) {}
+  if (grade) try { const au = (rec.people || [])[0]; if (au && au.i) { const ret = grade === "R", t = rec.no || rec.title;
+    dm_(au.i, (ret ? "↩️ Your report **" + t + "** was returned for correction by " + by : "🏅 Your report **" + t + "** was graded **" + grade + "** by " + by) + (comments ? "\n> " + clip_(comments, 400) : ""));
+    notify_(au.i, ret ? "report-returned" : "report-graded", (ret ? "↩️ Report returned: " : "🏅 Report graded " + grade + ": ") + t, (comments ? clip_(comments, 400) + " " : "") + "— " + by); } } catch (e) {}
   // the report's forum post: swap the division's "Pending" tag for its "Command Review" tag (needs the MDT bot, with Manage Threads)
   let tagNote = "";
   if (!clear && d.reviewTag) { const dv0 = ((getConfig_().settings || {}).divisions || []).find(x => x.id === str_(d.division));
@@ -3551,8 +3553,9 @@ function unitView_(acct) {
     const mine = results.filter(r => r.check === str_(x.r[0]) && r.id === m.id), best = mine.sort((a, b) => b.score - a.score)[0] || null, all = results.filter(r => r.check === str_(x.r[0]));
     const draw = Math.min(qs.length, Number(x.r[7]) || 0), locked = x.r[8] === true || str_(x.r[8]).toUpperCase() === "TRUE";
     return { id: str_(x.r[0]), locked: locked, canArchive: atLeast_(m, "fto") && (!locked || atLeast_(m, "admin")), title: str_(x.r[2]), by: str_(x.r[3]), pass: Number(x.r[5]) || 80, draw: draw, bank: qs.length, questions: draw ? [] : qs.map(q => ({ q: q.q, options: q.options })), best: best, takers: atLeast_(m, "fto") ? all.length : undefined, passedN: atLeast_(m, "fto") ? all.filter(r => r.passed).length : undefined }; }).reverse();
-  return { ok: true, me: { id: m.id, name: m.name, level: m.level }, canAward: atLeast_(m, "command"), canTrain: atLeast_(m, "fto"),
-    kudos: kudos.slice(0, 40), mineReceived: kudos.filter(k => k.toId === m.id).length, ribbons: awards.filter(a => a.type === "ribbon" && a.toId === m.id), recentAwards: awards.slice(0, 12).map(a => Object.assign(a, { rb: /^rb:/.test(a.emoji) ? a.emoji.slice(3) : "" })), ootm: ootm,
+  const HIDE = awardsHide_();
+  return { ok: true, me: { id: m.id, name: m.name, level: m.level }, canAward: atLeast_(m, "command"), canManage: atLeast_(m, "admin"), canTrain: atLeast_(m, "fto"),
+    kudos: kudos.slice(0, 40), mineReceived: kudos.filter(k => k.toId === m.id).length, ribbons: awards.filter(a => a.type === "ribbon" && a.toId === m.id), recentAwards: awards.filter(a => a.at > HIDE.before && HIDE.ids.indexOf(a.id) === -1).slice(0, 12).map(a => Object.assign(a, { rb: /^rb:/.test(a.emoji) ? a.emoji.slice(3) : "" })), ootm: ootm,
     rack: (() => { try { const S = ribbonStats_(); return { mine: ribbonsFor_(m.id, S), guide: ribbonGuide_(m.id, S) }; } catch (e) { return null; } })(),
     sessions: sessions, checks: checks, people: builderPeople_().filter(p => p.i).map(p => ({ i: p.i, n: (p.cs ? p.cs + " | " : "") + p.n })), dm: dmOn_() };
 }
@@ -3642,6 +3645,39 @@ function trainRec_(acct) {   // FTO+: every person's training reports (GOM, Acad
     .filter(p => p.name).sort((a, b) => a.name.localeCompare(b.name));
   return { ok: true, people: list, at: Date.now() };
 }
+// ---------- in-app notifications: a per-officer alert feed (report grades, kudos, awards, training) ----------
+const NOTIFS_ = ["ID", "When", "To ID", "Kind", "Title", "Body", "Read"];
+function notify_(toId, kind, title, body) {          // drop an alert in an officer's feed; safe to call from anywhere (never throws)
+  toId = str_(toId).replace(/^'/, ""); if (!/^\d{15,21}$/.test(toId)) return;
+  try {
+    const sh = tab_("Notifications", NOTIFS_);
+    sh.appendRow([Utilities.getUuid().slice(0, 8), new Date(), "'" + toId, str_(kind), cellSafe_(clip_(str_(title), 140)), cellSafe_(clip_(str_(body), 500)), false]);
+    const n = sh.getLastRow(); if (n > 2001) sh.deleteRows(2, n - 2001);   // keep the sheet bounded
+  } catch (e) {}
+}
+function notifUnread_(id) {
+  id = str_(id).replace(/^'/, ""); if (!/^\d{15,21}$/.test(id)) return 0;
+  try { return rows_("Notifications", NOTIFS_).filter(x => str_(x.r[2]).replace(/^'/, "") === id && !(x.r[6] === true || str_(x.r[6]).toUpperCase() === "TRUE")).length; } catch (e) { return 0; }
+}
+function notifList_(acct) {
+  const id = acct.id, mine = rows_("Notifications", NOTIFS_).filter(x => str_(x.r[2]).replace(/^'/, "") === id)
+    .map(x => ({ id: str_(x.r[0]), at: isDate_(x.r[1]) ? x.r[1].getTime() : 0, kind: str_(x.r[3]), title: str_(x.r[4]), body: str_(x.r[5]), read: x.r[6] === true || str_(x.r[6]).toUpperCase() === "TRUE" }))
+    .sort((a, b) => b.at - a.at).slice(0, 50);
+  return { ok: true, items: mine, unread: mine.filter(n => !n.read).length };
+}
+function notifMark_(d, acct) {                        // mark one / all read, or clear all of mine
+  const id = acct.id;
+  return withLock_(() => {
+    const sh = tab_("Notifications", NOTIFS_), last = sh.getLastRow(); if (last < 2) return { ok: true, items: [], unread: 0 };
+    const vals = sh.getRange(2, 1, last - 1, NOTIFS_.length).getValues();
+    if (d.clear) { for (let i = vals.length - 1; i >= 0; i--) if (str_(vals[i][2]).replace(/^'/, "") === id) sh.deleteRow(i + 2); }
+    else { const only = str_(d.id); for (let i = 0; i < vals.length; i++) if (str_(vals[i][2]).replace(/^'/, "") === id && (!only || str_(vals[i][0]) === only) && vals[i][6] !== true) sh.getRange(i + 2, 7).setValue(true); }
+    return notifList_(acct);
+  });
+}
+// ---------- awards: the "Recent awards" feed can hide old entries (a command "clear") and silent (admin) awards ----------
+function awardsHide_() { try { const h = JSON.parse(PROPS_.getProperty("AWARDS_HIDE") || "{}"); return { before: Number(h.before) || 0, ids: Array.isArray(h.ids) ? h.ids : [] }; } catch (e) { return { before: 0, ids: [] }; } }
+function awardsHideSave_(h) { try { PROPS_.setProperty("AWARDS_HIDE", JSON.stringify({ before: Number(h.before) || 0, ids: (h.ids || []).slice(-300) })); } catch (e) {} }
 function unitAct_(d) {
   const acct = officerSession_(d.session); if (!acct) return { ok: false, error: "AUTH" };
   const m = me_(acct), a = d.action, who = id => builderPeople_().find(p => p.i === str_(id));
@@ -3657,6 +3693,7 @@ function unitAct_(d) {
     withLock_(() => { tab_("Kudos", KUDOS_).appendRow([Utilities.getUuid().slice(0, 8), new Date(), "'" + m.id, cellSafe_(m.name), "'" + to.i, cellSafe_((to.cs ? to.cs + " | " : "") + to.n), cellSafe_(msg)]); return { ok: true }; });
     ribbonBump_(to.i, x => { x.kudos = (x.kudos || 0) + 1; });
     dm_(to.i, "👏 **Kudos from " + m.name + "** on the LSPD MDT:\n> " + msg);
+    notify_(to.i, "kudos", "👏 Kudos from " + m.name, msg);
     return d.quick ? { ok: true } : unitView_(acct);
   }
   if (a === "unitAward") {
@@ -3666,11 +3703,39 @@ function unitAct_(d) {
     if (type === "ribbon" && !rb) return { ok: false, error: "Pick a ribbon from the list." };
     const title = type === "ootm" ? "Officer of the Month · " + Utilities.formatDate(new Date(), Session.getScriptTimeZone(), "MMMM yyyy") : rb.name;
     if (type === "ribbon" && !str_(d.note)) return { ok: false, error: "Say what it's for (the citation)." };
-    withLock_(() => { tab_("Awards", AWARDS_).appendRow([Utilities.getUuid().slice(0, 8), new Date(), type, cellSafe_(title), type === "ootm" ? "🏆" : "rb:" + rb.id, "'" + to.i, cellSafe_((to.cs ? to.cs + " | " : "") + to.n), cellSafe_(m.name), cellSafe_(clip_(str_(d.note), 300))]); return { ok: true }; });
+    const silent = !!d.silent && atLeast_(m, "admin");   // admins can record an award quietly: no DM, no alert, kept off the Recent awards feed
+    const awId = Utilities.getUuid().slice(0, 8);
+    withLock_(() => { tab_("Awards", AWARDS_).appendRow([awId, new Date(), type, cellSafe_(title), type === "ootm" ? "🏆" : "rb:" + rb.id, "'" + to.i, cellSafe_((to.cs ? to.cs + " | " : "") + to.n), cellSafe_(m.name), cellSafe_(clip_(str_(d.note), 300))]); return { ok: true }; });
     ribbonBump_(to.i, x => { if (type === "ootm") x.ootm = (x.ootm || 0) + 1; else (x.awards = x.awards || []).push({ rb: rb.id, at: Date.now(), by: m.name, note: clip_(str_(d.note), 300) }); });
-    dm_(to.i, (type === "ootm" ? "🏆 **You're LSPD Officer of the Month!**" : "🎖️ **You've been awarded the " + title + ".**") + " — " + m.name + (str_(d.note) ? "\n> " + clip_(str_(d.note), 300) : ""));
+    if (silent) { const H = awardsHide_(); H.ids.push(awId); awardsHideSave_(H); }
+    else {
+      dm_(to.i, (type === "ootm" ? "🏆 **You're LSPD Officer of the Month!**" : "🎖️ **You've been awarded the " + title + ".**") + " — " + m.name + (str_(d.note) ? "\n> " + clip_(str_(d.note), 300) : ""));
+      notify_(to.i, "award", (type === "ootm" ? "🏆 Officer of the Month" : "🎖️ " + title), (str_(d.note) ? str_(d.note) + " " : "") + "— " + m.name);
+    }
     try { CacheService.getScriptCache().remove("mdt_dept"); } catch (e) {}
-    return d.quick ? { ok: true, award: { id: "", at: Date.now(), type: type, title: title, emoji: type === "ootm" ? "🏆" : "rb:" + rb.id, rb: type === "ootm" ? "" : rb.id, toId: to.i, to: (to.cs ? to.cs + " | " : "") + to.n, by: m.name, note: clip_(str_(d.note), 300) } } : unitView_(acct);
+    return d.quick ? { ok: true, silent: silent, award: { id: awId, at: Date.now(), type: type, title: title, emoji: type === "ootm" ? "🏆" : "rb:" + rb.id, rb: type === "ootm" ? "" : rb.id, toId: to.i, to: (to.cs ? to.cs + " | " : "") + to.n, by: m.name, note: clip_(str_(d.note), 300) } } : unitView_(acct);
+  }
+  if (a === "unitAwardRemove") {        // admin: delete an award row entirely (removes the ribbon it conferred too)
+    if (!atLeast_(m, "admin")) return { ok: false, error: "Only admins can remove awards." };
+    const awId = str_(d.id); if (!awId) return { ok: false, error: "Which award?" };
+    const done = withLock_(() => {
+      const sh = tab_("Awards", AWARDS_), last = sh.getLastRow(); if (last < 2) return false;
+      const vals = sh.getRange(2, 1, last - 1, AWARDS_.length).getValues();
+      for (let i = 0; i < vals.length; i++) if (str_(vals[i][0]) === awId) { sh.deleteRow(i + 2); return true; }
+      return false;
+    });
+    if (!done) return { ok: false, error: "That award is already gone." };
+    const H = awardsHide_(); H.ids = H.ids.filter(x => x !== awId); awardsHideSave_(H);
+    try { CacheService.getScriptCache().remove("mdt_dept"); } catch (e) {}
+    ribbonStats_(true);                                                // recompute the rack from the sheet (the removed award is gone)
+    logAdmin_(acct.username, "award removed", awId);
+    return unitView_(acct);
+  }
+  if (a === "unitAwardsClear") {         // admin: empty the Recent awards feed for everyone (the awards themselves stay)
+    if (!atLeast_(m, "admin")) return { ok: false, error: "Only admins can clear the recent list." };
+    const H = awardsHide_(); H.before = Date.now(); awardsHideSave_(H);
+    logAdmin_(acct.username, "recent awards cleared", "");
+    return unitView_(acct);
   }
   if (a === "unitSession") {
     if (!atLeast_(m, "fto")) return { ok: false, error: "FTOs and up post training sessions." };
@@ -3687,7 +3752,7 @@ function unitAct_(d) {
       if (d.leave) su = su.filter(y => y.i !== m.id);
       else { if (su.some(y => y.i === m.id)) return unitView_(acct); if (Number(x.r[6]) > 0 && su.length >= Number(x.r[6])) return { ok: false, error: "That session is full." }; su.push({ i: m.id, n: (m.cs ? m.cs + " | " : "") + m.name }); }
       sh.getRange(x.row, 8).setValue(JSON.stringify(su));
-      if (!d.leave) dm_(str_(x.r[4]).replace(/^'/, ""), "📋 " + m.name + " signed up for your training: **" + str_(x.r[3]) + "**");
+      if (!d.leave) { const host = str_(x.r[4]).replace(/^'/, ""); dm_(host, "📋 " + m.name + " signed up for your training: **" + str_(x.r[3]) + "**"); notify_(host, "training", "📋 New signup: " + str_(x.r[3]), m.name + " signed up for your training session."); }
       return unitView_(acct);
     });
   }
@@ -3851,7 +3916,7 @@ function acctProfile_(acct) {
     forms: (() => { try { const pr = { level: level }; return getConfig_().forms.filter(f => (f.accessTabs || []).length && formAllowed_(f, acct, pr)).map(f => f.id); } catch (e) { return []; } })() };
 }
 // "View the MDT as…" (Admin → MDT Preview): a 1-hour read-only session that sees exactly what that officer sees
-const PV_READ_ = { lbView: 1, deptRoster: 1, myCerts: 1, divCerts: 1, myDivision: 1, gearMdt: 1, divDisc: 1, divGear: 1, divSlots: 1, officerHome: 1, divMine: 1, myReportOpen: 1, cidMine: 1, cidList: 1, promoBoard: 1, pbBoard: 1, pbPreview: 1, obBoard: 1, obPreview: 1, unitView: 1, unitCheckScores: 1, recordsSearch: 1, quickRef: 1, acctMe: 1, acctVoice: 1, divView: 1, divOverview: 1 };
+const PV_READ_ = { lbView: 1, deptRoster: 1, myCerts: 1, divCerts: 1, myDivision: 1, gearMdt: 1, divDisc: 1, divGear: 1, divSlots: 1, officerHome: 1, divMine: 1, myReportOpen: 1, cidMine: 1, cidList: 1, promoBoard: 1, pbBoard: 1, pbPreview: 1, obBoard: 1, obPreview: 1, unitView: 1, unitCheckScores: 1, notifList: 1, recordsSearch: 1, quickRef: 1, acctMe: 1, acctVoice: 1, divView: 1, divOverview: 1 };
 function previewOf_(token) {
   const t = offRead_(token, "PV"); if (!t) return null;
   const b = t.id.split(":"); return { id: b[0], level: LEVELS_.indexOf(b[1]) !== -1 ? b[1] : "", by: b.slice(2).join(":") };
@@ -4967,6 +5032,7 @@ function officerHome_(d) {
   // suspended / not cleared to activate in any of their divisions (fresh from the division records)
   try { const E = out.myDivs.length ? discAll_() : []; out.duties = out.myDivs.map(m => { const x = dutyOf_(E.filter(y => y.div === m.id), acct.id);
     return x ? { div: m.id, name: m.name, color: m.color, lvl: x.lvl, label: x.label, until: x.until, reason: x.reason } : null; }).filter(Boolean); } catch (e) { out.duties = []; }
+  try { out.notif = { unread: notifUnread_(acct.id) }; } catch (e) { out.notif = { unread: 0 }; }
   out.race = officerRace_(acct); mark_("race");
   try { const b = dutyBoard_(); if (b) { const cur = dutyState_()[acct.id]; b.linked = dlinkHas_(acct.id); b.me = b.src === "dp" ? b.list.some(o => o.id === acct.id) : !!cur; b.mine = dutyMine_(acct.id, cur); out.duty = b; } } catch (e) {} mark_("duty");
   return out;
@@ -5442,7 +5508,8 @@ function handleAdmin_(d) {
   if (/^id(Board|Scan|Fix)$/.test(a)) return idHandle_(d);
   if (/^rq(Board|Check|Dms|Welcome|Accept|Deny)$/.test(a)) return rqHandle_(d);
   if (a === "builderLog") return builderLog_(d);
-  if (/^unit(View|Kudos|Award|Session|Join|SessionClose|CheckSave|CheckStart|CheckTake|CheckClose|CheckScores)$/.test(a) || a === "deptRoster" || a === "lbView" || a === "trainRec" || a === "signoffs" || a === "signOff") return unitAct_(d);
+  if (/^unit(View|Kudos|Award|AwardRemove|AwardsClear|Session|Join|SessionClose|CheckSave|CheckStart|CheckTake|CheckClose|CheckScores)$/.test(a) || a === "deptRoster" || a === "lbView" || a === "trainRec" || a === "signoffs" || a === "signOff") return unitAct_(d);
+  if (a === "notifList" || a === "notifMark") { const acct = officerSession_(d.session); if (!acct) return { ok: false, error: "AUTH" }; return a === "notifList" ? notifList_(acct) : notifMark_(d, acct); }
   if (a === "mdtBriefPost" || a === "mdtBriefAck") return mdtBrief_(d);
   if (a === "recordsSearch") return recordsSearch_(d);
   if (a === "quickRef") return quickRef_(d);

@@ -57,6 +57,19 @@
   function paintSnd() { $("sndBtn").classList.toggle("off", LS.get("lspd_sound") === "off"); }
   $("sndBtn").onclick = () => { LS.set("lspd_sound", LS.get("lspd_sound") === "off" ? "" : "off"); paintSnd(); blip(); toast(LS.get("lspd_sound") === "off" ? "Sounds off" : "Sounds on"); };
   paintSnd();
+
+  // ---------- notifications bell ----------
+  const NI = { "report-graded": "🏅", "report-returned": "↩️", "kudos": "👏", "award": "🎖️", "training": "📋" };
+  let NOTIFS = null, notifOpen = false;
+  function notifBadge(n) { const d = $("notifDot"), b = $("notifBtn"); if (n > 0) { d.hidden = false; d.textContent = n > 99 ? "99+" : n; b.classList.add("has"); } else { d.hidden = true; b.classList.remove("has"); } }
+  function notifRender() { const items = (NOTIFS && NOTIFS.items) || []; $("notifClear").hidden = !items.length;
+    $("notifList").innerHTML = items.length ? items.map(n => '<div class="notif-item' + (n.read ? "" : " unread") + '"><span class="ni-ic">' + (NI[n.kind] || "🔔") + '</span><div class="ni-b"><div class="ni-t">' + esc(n.title) + "</div>" + (n.body ? '<div class="ni-x">' + esc(n.body) + "</div>" : "") + '<div class="ni-when">' + ago(n.at) + " ago</div></div></div>").join("") : '<div class="notif-empty">Nothing yet.</div>'; }
+  async function notifLoad(markRead) { const r = await Portal.post({ action: "notifList", session: SESSION }).catch(() => null); if (!r || !r.ok) return; NOTIFS = r; notifBadge(r.unread); if (notifOpen) notifRender();
+    if (markRead && r.unread) Portal.post({ action: "notifMark", session: SESSION }).then(x => { if (x && x.ok) { NOTIFS = x; notifBadge(0); if (notifOpen) notifRender(); } }).catch(() => {}); }
+  $("notifBtn").onclick = e => { e.stopPropagation(); notifOpen = !notifOpen; $("notifPanel").hidden = !notifOpen; if (notifOpen) { notifRender(); notifLoad(true); } };
+  $("notifClear").onclick = e => { e.stopPropagation(); Portal.post({ action: "notifMark", session: SESSION, clear: true }).then(r => { if (r && r.ok) { NOTIFS = r; notifBadge(0); notifRender(); } }).catch(() => {}); };
+  document.addEventListener("click", e => { if (notifOpen && !e.target.closest("#notifPanel,#notifBtn")) { notifOpen = false; $("notifPanel").hidden = true; } });
+  if (SESSION) setInterval(() => notifLoad(false), 120000);
   const side = $("side");
   $("menuBtn").onclick = () => side.classList.add("open"); $("sideClose").onclick = () => side.classList.remove("open"); $("scrim").onclick = () => side.classList.remove("open");
 
@@ -512,7 +525,7 @@
     } else if ((U.ribbons || []).length) h += '<div class="sect"><span class="lbl">Your ribbons</span></div><div class="ribbons">' + U.ribbons.map(r => '<span title="' + esc(r.note || "") + '"><i>' + esc(r.emoji) + "</i>" + esc(r.title) + "</span>").join("") + "</div>";
     h += '<div class="grid" style="margin-top:18px;align-items:start"><section class="pane"><div class="ph"><span class="lbl">Kudos wall</span><span class="lbl">' + (U.mineReceived ? "You've received " + U.mineReceived : "") + "</span></div>" +
       ((U.kudos || []).length ? U.kudos.map(k => '<div class="kudo' + (k.toId === U.me.id ? " me" : "") + '"><b>' + esc(k.to) + "</b><p>“" + esc(k.msg) + '”</p><small>from ' + esc(k.from) + " · " + ago(k.at) + " ago</small></div>").join("") : '<p style="color:var(--mute)">No kudos yet. Be the first.</p>') + "</section>" +
-      '<section class="pane"><div class="ph"><span class="lbl">Recent awards</span></div>' + ((U.recentAwards || []).length ? U.recentAwards.map(a => '<div class="need"><span class="cs" style="font-size:16px;' + (a.rb && rbMap()[a.rb] ? "padding:4px;border:0" : "") + '">' + (a.rb && rbMap()[a.rb] ? ribbonSVG(rbMap()[a.rb], 1, 40) : esc(a.emoji)) + "</span><div><b>" + esc(a.to) + "</b><small>" + esc(a.title) + " · " + esc(a.by) + "</small></div><span></span></div>").join("") : '<p style="color:var(--mute)">None yet.</p>') + "</section></div>";
+      '<section class="pane"><div class="ph"><span class="lbl">Recent awards</span>' + (U.canManage && (U.recentAwards || []).length ? '<button class="lbl aw-clear" data-awclear title="Clear this list for everyone">CLEAR LIST</button>' : "") + "</div>" + ((U.recentAwards || []).length ? U.recentAwards.map(a => '<div class="need"><span class="cs" style="font-size:16px;' + (a.rb && rbMap()[a.rb] ? "padding:4px;border:0" : "") + '">' + (a.rb && rbMap()[a.rb] ? ribbonSVG(rbMap()[a.rb], 1, 40) : esc(a.emoji)) + "</span><div><b>" + esc(a.to) + "</b><small>" + esc(a.title) + " · " + esc(a.by) + "</small></div>" + (U.canManage && String(a.id).slice(0, 3) !== "tmp" ? '<button class="aw-rm" data-awrm="' + esc(a.id) + '" title="Remove this award">✕</button>' : "<span></span>") + "</div>").join("") : '<p style="color:var(--mute)">None yet.</p>') + "</section></div>";
     h += ribbonGuideHTML();
     return h;
   }
@@ -913,17 +926,23 @@
       const m = modal('<h3>🎖️ Award</h3><div class="seg" id="aType"><button type="button" class="on" data-t="ribbon">RIBBON</button><button type="button" data-t="ootm">OFFICER OF THE MONTH</button></div>' +
         '<label>Officer<select id="aTo"><option value="">Pick from the roster…</option>' + peopleOpts() + "</select></label>" +
         '<label id="aRL">Ribbon<select id="aRb">' + awardable.map(g => '<option value="' + esc(g.id) + '">' + esc(g.name) + "</option>").join("") + '</select></label><div id="aPrev" class="aw-prev"></div>' +
-        '<label><span id="aNL">Citation: what they did</span><textarea id="aNote" rows="3" maxlength="300" placeholder="Pulled a driver from a burning vehicle on the Del Perro Freeway while under fire."></textarea></label><div class="md-act"><button class="btn ghost" data-close>Cancel</button><button class="btn" id="aGo">AWARD</button></div>');
+        '<label><span id="aNL">Citation: what they did</span><textarea id="aNote" rows="3" maxlength="300" placeholder="Pulled a driver from a burning vehicle on the Del Perro Freeway while under fire."></textarea></label>' + (UNIT.canManage ? '<label class="aw-silent"><input type="checkbox" id="aSilent"> Silent — record it without an alert or Discord DM, and keep it off the Recent awards list</label>' : "") + '<div class="md-act"><button class="btn ghost" data-close>Cancel</button><button class="btn" id="aGo">AWARD</button></div>');
       const prev = () => { const g = awardable.find(x => x.id === m.querySelector("#aRb").value); m.querySelector("#aPrev").innerHTML = g ? ribbonSVG(g, 1, 90) + "<p>" + esc(g.desc) + "</p>" : ""; }; prev(); m.querySelector("#aRb").onchange = prev;
       let type = "ribbon"; m.querySelector("#aType").onclick = ev => { const b = ev.target.closest("[data-t]"); if (!b) return; type = b.dataset.t; m.querySelectorAll("#aType button").forEach(x => x.classList.toggle("on", x === b)); m.querySelector("#aRL").hidden = m.querySelector("#aPrev").hidden = type === "ootm"; m.querySelector("#aNL").textContent = type === "ootm" ? "Note (optional)" : "Citation: what they did"; };
       m.querySelector("#aGo").onclick = () => { const to = m.querySelector("#aTo").value, note = m.querySelector("#aNote").value.trim(), rbId = m.querySelector("#aRb").value;
         if (!to) return toast("Pick an officer from the roster."); if (type === "ribbon" && !note) return toast("Say what it's for (the citation).");
         const g = awardable.find(x => x.id === rbId), who0 = ((UNIT.people || []).find(p => p.i === to) || {}).n || "";
+        const silent = !!(UNIT.canManage && m.querySelector("#aSilent") && m.querySelector("#aSilent").checked);
         m.hidden = true; blip(1500);
+        const nm = who0.replace(/^.*\|\s*/, "") || "";
+        if (silent) { quickUnit("unitAward", { type: type, to: to, ribbon: rbId, note: note, silent: true }, "Recorded quietly for " + nm); return; }
         // shows in "Recent awards" straight away; the server saves (and DMs them) in the background
         const tmp = { id: "tmp" + Date.now(), at: Date.now(), type: type, title: type === "ootm" ? "Officer of the Month" : (g ? g.name : "Ribbon"), emoji: type === "ootm" ? "🏆" : "rb:" + rbId, rb: type === "ootm" ? "" : rbId, toId: to, to: who0, by: ((DATA && DATA.profile) || {}).name || "You", note: note };
         UNIT.recentAwards = [tmp].concat(UNIT.recentAwards || []); draw();
-        quickUnit("unitAward", { type: type, to: to, ribbon: rbId, note: note }, "Awarded 🎖️ " + (who0.replace(/^.*\|\s*/, "") || ""), () => { UNIT.recentAwards = (UNIT.recentAwards || []).filter(x => x !== tmp); draw(); }); }; return; }
+        quickUnit("unitAward", { type: type, to: to, ribbon: rbId, note: note }, "Awarded 🎖️ " + nm, () => { UNIT.recentAwards = (UNIT.recentAwards || []).filter(x => x !== tmp); draw(); }); }; return; }
+    if (e.target.closest("[data-awclear]")) { if (confirm("Clear the Recent awards list for everyone? The awards and ribbons themselves stay — this only empties the feed.")) unit("unitAwardsClear", {}, "Recent awards cleared."); return; }
+    if (e.target.closest("[data-awrm]")) { const id = e.target.closest("[data-awrm]").dataset.awrm, a = (UNIT.recentAwards || []).find(x => String(x.id) === id) || {};
+      if (confirm("Remove this award" + (a.to ? " from " + a.to.replace(/^.*\|\s*/, "") : "") + "? This also removes the ribbon it gave them, and can't be undone.")) unit("unitAwardRemove", { id: id }, "Award removed."); return; }
     if (e.target.closest("[data-newsess]")) { const m = modal('<h3>Post a training session</h3><label>Training<input id="sTopic" maxlength="120" placeholder="Felony stops & radio procedure"></label><label>When<input id="sWhen" type="datetime-local"></label><label>Spots (0 = no limit)<input id="sSlots" type="number" min="0" max="50" value="4"></label><label>Details (optional)<textarea id="sDet" rows="3" maxlength="600" placeholder="Meet at Mission Row garage."></textarea></label><div class="md-act"><button class="btn ghost" data-close>Cancel</button><button class="btn" id="sGo">POST</button></div>');
       m.querySelector("#sGo").onclick = async () => { const w = m.querySelector("#sWhen").value; const r = await unit("unitSession", { topic: m.querySelector("#sTopic").value, when: w ? new Date(w).toISOString() : "", slots: m.querySelector("#sSlots").value, details: m.querySelector("#sDet").value }, "Session posted."); if (r.ok) m.hidden = true; }; return; }
     if (e.target.closest("[data-newcheck]")) { const m = modal('<h3>New knowledge check</h3><label>Title<input id="cTitle" maxlength="100" placeholder="10-codes basics"></label><label>Pass mark (%)<input id="cPass" type="number" min="1" max="100" value="80"></label><label>Questions per attempt (0 = all, otherwise picked at random)<input id="cDraw" type="number" min="0" max="50" value="0"></label><label>Questions<textarea id="cQs" rows="10" placeholder="One question per block, blank line between blocks. Mark the right answer with *.&#10;&#10;What does 10-8 mean?&#10;*In service&#10;Out of service&#10;Busy&#10;&#10;Which code is officer down?&#10;10-4&#10;*10-99"></textarea></label><div class="md-act"><button class="btn ghost" data-close>Cancel</button><button class="btn" id="cGo">SAVE</button></div>');
@@ -1004,6 +1023,7 @@
       if (!r.ok && r.error === "AUTH") { LS.set("lspd_sess", ""); location.replace("signon.html?next=" + encodeURIComponent("mdt.html#" + VIEW)); return; }
       if (!r.ok) throw new Error(r.error || "Couldn't load your terminal.");
       DATA = r; LS.set("mdt:home", JSON.stringify(r)); if (r.profile) LS.set("lspd_prof", JSON.stringify(r.profile));
+      if (r.notif) notifBadge(r.notif.unread || 0);
       draw();
     } catch (e) { if (!DATA) $("main").innerHTML = '<div class="boot">LINK FAILED · ' + esc(e.message) + ' · <a href="" style="color:#8fb2ff">retry</a></div>'; else toast("Showing saved data: " + e.message); }
   }
