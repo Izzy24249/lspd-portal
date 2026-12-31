@@ -1,7 +1,7 @@
 // POST /api/cid  { action, session, ... }
 import { work, WORK_TABLES, WORK_READS, WORK_QUIET } from '../../lib/cid-work.js';
 import { court, COURT_TABLES, COURT_READS } from '../../lib/cid-court.js';
-import { record, sheet, cleanDesc, recNo, fromRec, wantedSql, faceSql, RECORD_TABLES, RECORD_READS } from '../../lib/cid-record.js';
+import { record, sheet, cleanDesc, recNo, fromRec, wantedSql, faceSql, RECORD_TABLES, RECORD_READS, byPrint, printKey } from '../../lib/cid-record.js';
 // Who someone is comes from the MDT sign-in and the CID roster, never from what the browser claims.
 const STATUSES = ['Open', 'Active Investigation', 'Pending Warrant', 'Pending DA Review', 'Ready to close', 'Cold Case', 'Closed'];
 const PRIS = ['Low', 'Medium', 'High', 'Critical'], UNITS = ['Major Crimes', 'Gang Task Force'];
@@ -216,7 +216,7 @@ export const api = {
     if (desc) await desc.run(); if (set.name) await db.batch([db.prepare("UPDATE board_cards SET title = ? WHERE kind = 'person' AND ref = ?").bind(set.name, id), db.prepare('UPDATE warrants SET who = ? WHERE person_id = ? AND stage < 3').bind(set.name, id)]);
     await db.prepare("INSERT INTO person_log VALUES (?,?,'Note',?,?,0,?)").bind(uid(), id, 'flags' in set ? 'Flags are now: ' + (JSON.parse(set.flags).join(', ') || 'none') : ('name' in set ? 'Now known as ' + set.name : 'Updated the details'), me.tag, now).run(); return {};
   },
-  async people(db, me, d) { const q = key(text(d.q, 60)); return { list: await all(db.prepare('SELECT p.id, p.name, p.aka, p.gang, p.flags, ' + faceSql(isCid(me)) + ', ' + wantedSql(isCid(me)) + ' wanted FROM people p LEFT JOIN rec_no r ON r.ref = p.id WHERE p.name_key LIKE ? OR UPPER(p.aka) LIKE ? OR r.n = ? ORDER BY p.updated_at DESC LIMIT 100').bind('%' + q + '%', q ? '%' + text(d.q, 60).toUpperCase().replace(/[%_]/g, '') + '%' : '-', fromRec(d.q) || -1)) }; },
+  async people(db, me, d) { const q = key(text(d.q, 60)); return { list: await all(db.prepare('SELECT p.id, p.name, p.aka, p.gang, p.flags, ' + faceSql(isCid(me)) + ', ' + wantedSql(isCid(me)) + ' wanted FROM people p LEFT JOIN rec_no r ON r.ref = p.id WHERE p.name_key LIKE ? OR UPPER(p.aka) LIKE ? OR r.n = ? OR ' + byPrint + ' ORDER BY p.updated_at DESC LIMIT 100').bind('%' + q + '%', q ? '%' + text(d.q, 60).toUpperCase().replace(/[%_]/g, '') + '%' : '-', fromRec(d.q) || -1, ...printKey(d.q))) }; },
   async person(db, me, d) {
     const id = text(d.id, 60, 'Pick a profile.'), p = await db.prepare('SELECT * FROM people WHERE id = ?').bind(id).first(); if (!p) throw new Stop('That profile is not on file.', 404); delete p.name_key;
     const cs = await all(db.prepare("SELECT c.no, c.title, c.lead, c.status FROM case_people x JOIN cases c ON c.no = x.no WHERE x.person_id = ?").bind(id)), live = cs.filter((c) => !['Closed', 'Cold Case'].includes(c.status));
@@ -227,7 +227,7 @@ export const api = {
     const lid = uid(), po = postal(d.postal); await db.batch([...(po ? [db.prepare('INSERT INTO log_spots VALUES (?,?)').bind(lid, po)] : []), db.prepare("INSERT INTO person_log VALUES (?,?,'Note',?,?,?,?)").bind(lid, id, body, me.tag, isCid(me) && d.locked ? 1 : 0, now), db.prepare('UPDATE people SET updated_at = ? WHERE id = ?').bind(now, id)]); return {};
   }
 };
-Object.assign(api, work({ Stop, text, key, uid, postal, all, needCid, needSup, shown, crewOf, putPerson, putFile, putLog, plate, photo }), court({ Stop, text, key, uid, postal, all, needCid, needSup, isCid, isSup, shown, crewOf, putPerson, putFile, putLog, plate, photo, chargeList: async () => charges }), record({ Stop, text, key, uid, all, isCid, isSup, putPerson }));
+Object.assign(api, work({ Stop, text, key, uid, postal, all, needCid, needSup, shown, crewOf, putPerson, putFile, putLog, plate, photo }), court({ Stop, text, key, uid, postal, all, needCid, needSup, isCid, isSup, shown, crewOf, putPerson, putFile, putLog, plate, photo, chargeList: async () => charges }), record({ Stop, text, key, uid, all, isCid, isSup, putPerson, putFile, putLog, plate }));
 async function newNo(db, now) { const y = String(new Date(now).getUTCFullYear()).slice(2); for (let i = 0; i < 20; i++) { const no = 'CID-' + y + '-' + String(crypto.getRandomValues(new Uint32Array(1))[0] % 10000).padStart(4, '0'); if (!await db.prepare('SELECT 1 x FROM cases WHERE no = ?').bind(no).first()) return no; } throw new Stop('Could not make a case number. Try again.', 503); }
 const READS = new Set([...WORK_READS, ...COURT_READS, ...RECORD_READS, 'mapData', 'files', 'file', 'me', 'referMine', 'referInbox', 'cases', 'caseOpen', 'people', 'person', 'match']);
 
