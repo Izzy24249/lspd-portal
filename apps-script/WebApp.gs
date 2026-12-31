@@ -21,7 +21,7 @@
  */
 
 // Bump when the website needs something new from this file. admin.html warns if this is behind.
-const BACKEND_VERSION = 217;
+const BACKEND_VERSION = 224;
 
 const PROPS_ = PropertiesService.getScriptProperties();
 const CONFIG_SHEET_ = "Portal Config";
@@ -3357,7 +3357,8 @@ function me_(acct) { const p = acctProfile_(acct); return { id: acct.id, name: (
 const atLeast_ = (m, lv) => m.lv >= LEVELS_.indexOf(lv);
 // every call made AS THE BOT goes through the site's own relay (functions/api/discord): Discord refuses bot calls that don't
 // identify themselves as a bot, and Apps Script can't change how it identifies itself. (Webhooks and sign-in aren't affected.)
-const BOT_RELAY_ = "https://lspdisthebest.net/api/discord";
+// (the site's built-in Cloudflare address, so it keeps working whatever happens to the lspdisthebest.net name)
+const BOT_RELAY_ = "https://lspd-portal.pages.dev/api/discord";
 function botFetch_(path, opts) {
   const r = UrlFetchApp.fetch(BOT_RELAY_ + path, Object.assign({ muteHttpExceptions: true, followRedirects: false }, opts)), h = r.getHeaders();
   if (!Object.keys(h).some(k => k.toLowerCase() === "x-lspd-relay")) throw new Error("the site's Discord connection didn't answer (HTTP " + r.getResponseCode() + "). Check that the latest site version is published and Cloudflare isn't blocking /api/discord");
@@ -5439,7 +5440,7 @@ function handleAdmin_(d) {
   if (/^ob(Board|Add|Unlist|Preview|Push)$/.test(a)) return obHandle_(d);
   if (/^cd(Board|Scan|Apply)$/.test(a)) return cdHandle_(d);
   if (/^id(Board|Scan|Fix)$/.test(a)) return idHandle_(d);
-  if (/^rq(Board|Check|Dms|Accept|Deny)$/.test(a)) return rqHandle_(d);
+  if (/^rq(Board|Check|Dms|Welcome|Accept|Deny)$/.test(a)) return rqHandle_(d);
   if (a === "builderLog") return builderLog_(d);
   if (/^unit(View|Kudos|Award|Session|Join|SessionClose|CheckSave|CheckStart|CheckTake|CheckClose|CheckScores)$/.test(a) || a === "deptRoster" || a === "lbView" || a === "trainRec" || a === "signoffs" || a === "signOff") return unitAct_(d);
   if (a === "mdtBriefPost" || a === "mdtBriefAck") return mdtBrief_(d);
@@ -7558,8 +7559,12 @@ function rqLookup_(id, name, past, dept) {
   const out = [], same = t => { t = str_(t); return /^[a-z][a-z.'’ -]{2,40}$/i.test(t.replace(/^.*\|\s*(?=[^|]*$)/, "")) && /[\s.]/.test(t) && idNameOk_(t, name); };
   (dept || []).forEach(x => { if (x.id !== id && idNameOk_(x.name, name)) out.push({ kind: "roster", tab: x.tab + " roster", sure: false, info: x.cs + " · " + x.name }); });
   past.forEach(p => { let named = null, hit = null;
-    p.rows.forEach((r, i) => { if (hit) return; const byId = r.some(c => str_(c).replace(/\D/g, "") === id || (str_(c).match(/\d{15,21}/g) || []).indexOf(id) !== -1); if (!byId && (named || !r.some(same))) return;
-      const x = { kind: p.kind, tab: p.tab, sure: byId, row: i + 1, info: clip_(r.map(str_).filter(c => c && c.replace(/\D/g, "") !== id && !/^(true|false)$/i.test(c)).slice(0, 7).join(" · "), 220) }; if (byId) hit = x; else named = x; });
+    p.rows.forEach((r, i) => { const byId = r.some(c => str_(c).replace(/\D/g, "") === id || (str_(c).match(/\d{15,21}/g) || []).indexOf(id) !== -1); if (!byId && (hit || named || !r.some(same))) return;
+      const x = { kind: p.kind, tab: p.tab, sure: byId, row: i + 1, info: clip_(r.map(str_).filter(c => c && c.replace(/\D/g, "") !== id && !/^(true|false)$/i.test(c)).slice(0, 7).join(" · "), 220) };
+      // when it happened, how long it lasts and its case number, wherever they are in the row
+      const all = r.map(str_).join(" | "), dt = r.map(c => /^(\d{1,2})[\/-](\d{1,2})[\/-](\d{2}|\d{4})$/.exec(str_(c))).find(m => m && m[1] <= 12 && m[2] <= 31), dy = /(\d+)\s*-?\s*days?\b/i.exec(all), cs = /\bcase\W{1,3}([A-Z0-9]{6,12})\b/i.exec(all);
+      if (dt) x.when = new Date((dt[3].length === 2 ? 2000 : 0) + Number(dt[3]), dt[1] - 1, Number(dt[2])).getTime(); if (dy) x.days = Number(dy[1]); if (cs) x.no = cs[1].toUpperCase(); if (/\bperm|indefinite|lifetime/i.test(all)) x.perm = true;
+      if (!byId) named = x; else if (!hit || (x.when || 0) >= (hit.when || 0)) hit = x; });
     if (hit || named) out.push(hit || named); });
   return out.sort((a, b) => (b.sure - a.sure) || ((b.kind === "black") - (a.kind === "black")));
 }
@@ -7595,6 +7600,79 @@ function rqDms_(q) {
   const r = rqApi_("get", "/channels/" + ch.j.id + "/messages?limit=50"); if (r.c !== 200) return { ok: false, error: "Couldn't read the bot's DMs: " + r.why + "." };
   return { ok: true, bot: str_(me.j.global_name || me.j.username), list: r.j.filter(m => m.author && m.author.id === me.j.id && Date.parse(m.timestamp) >= q.at - 60000 && !/disciplin|punish/i.test(rqText_(m))).reverse().slice(0, 8).map(m => ({ at: Date.parse(m.timestamp), text: clip_(rqText_(m), 1800) })) };
 }
+// ---- the welcome DM: LSPD Utility only sends its own when Approve is pressed in Discord. For requests approved here the MDT sends the
+//  same message: it finds the newest welcome the bot sent to someone, swaps in the new callsign and name, and attaches the same file(s).
+//  Reading the bot's real message (instead of keeping a copy here) means wording changes made by the bot's owner carry over. ----
+const RQ_WEL_RE_ = /roster request\W+accepted/i, RQ_NICK_RE_ = /L-?\d{2,4}\s*\|\s*PO\b[^|`\n]*\|\s*LSPD/;
+// the backup wording (from the owner), only used when none of the bot's own welcome messages can be found
+const RQ_WEL_TEXT_ = ["**Welcome to the Los Santos Police Department!** we look forward to your career and growth within LSPD. Your path to becoming an officer in the premier Law Enforcement department of Los Santos begins today.\n\nThe Police Officer and Needs training roles have been added to your list. However, we have a few requirements prior to you beginning your shift as an Officer for the LSPD:\n\n* Please change your name in FiveM, and the TNRP discord to:\n```{NAME}```\n\n* Head on over to the https://discord.com/channels/1176588747991699536/1176694970745364591 channel and follow the instructions within it prior to clicking the button.\n\n* Keep an eye out on https://discord.com/channels/1176588747991699536/1180149779532095608 to know when there will be a training! **You will have 14 DAYS to complete your training and Ride Along, or you will be terminated**\n\n* If you need any assistance, feel free to open a support ticket and a member from our supervisor team will assist you. https://discord.com/channels/1176588747991699536/1428779501055246498",
+  "If you're new to FiveM/TNRP, download the attached file and place it in this file path:\n```C:\\Users\\[YOUR USER]\\AppData\\Local\\FiveM\\FiveM.app\\plugins```\nIf you're having trouble, watch this video:\nhttps://www.youtube.com/watch?v=GqlA5soDtOE",
+  "# Your information:\n**Callsign:** `{CS}`\n**FiveM/Discord Name:** `{NAME}`"];
+function rqWelCard_(cs, nick, face) {   // laid out like the bot's own card
+  const t = x => ({ type: 10, content: x.split("{NAME}").join(nick).split("{CS}").join(cs) }), body = []; RQ_WEL_TEXT_.forEach(x => body.push({ type: 14 }, t(x)));
+  return { flags: 32768, allowed_mentions: { parse: [] }, components: [{ type: 17, components: [{ type: 9, components: [t("# LSPD Roster Request - Accepted!")], accessory: { type: 11, media: { url: face } } }].concat(body) }] };
+}
+function rqDmOpen_(uid) { const c = rqApi_("post", "/users/@me/channels", { recipient_id: uid }); return c.c === 200 && c.j ? { ch: str_(c.j.id) } : { ch: "", why: c.why }; }
+function rqDmWelcomes_(uid, meId, since) {   // the welcome messages this bot sent someone, newest first
+  const o = rqDmOpen_(uid); if (!o.ch) return { ch: "", list: [], why: o.why };
+  const r = rqApi_("get", "/channels/" + o.ch + "/messages?limit=50"); if (r.c !== 200) return { ch: o.ch, list: [], why: r.why };
+  return { ch: o.ch, list: r.j.filter(m => m.author && m.author.id === meId && Date.parse(m.timestamp) >= (since || 0) && RQ_WEL_RE_.test(rqText_(m))) };
+}
+function rqTemplate_(meId, notId) {
+  let k = null; try { k = JSON.parse(PROPS_.getProperty("RQ_WELCOME") || "null"); } catch (e) {}
+  const good = m => RQ_NICK_RE_.test(rqText_(m));
+  const r = rqApi_("get", "/channels/" + RQ_CHANNEL_ + "/messages?limit=100"), log = rqLog_(), seen = {};
+  if (r.c === 200) { const L = r.j.map(rqParse_).filter(q => q && q.st === "accepted" && !log[q.msg] && q.id !== notId && !seen[q.id] && (seen[q.id] = 1)).slice(0, 6);   // accepted with the button in Discord
+    for (let i = 0; i < L.length; i++) { const w = rqDmWelcomes_(L[i].id, meId), m = w.list.find(good); if (m) { PROPS_.setProperty("RQ_WELCOME", JSON.stringify({ ch: w.ch, msg: str_(m.id) })); return m; } } }
+  if (k) { const g = rqApi_("get", "/channels/" + k.ch + "/messages/" + k.msg); if (g.c === 200 && good(g.j)) return g.j; }   // nobody recent: the last one that was used
+  return null;
+}
+function rqFace_(uid) {   // someone's profile picture (server one first), or Discord's default
+  const g = rqApi_("get", "/guilds/" + RQ_GUILD_ + "/members/" + uid), j = g.c === 200 ? g.j : null, CDN = "https://cdn.discordapp.com/";
+  if (j && j.avatar) return CDN + "guilds/" + RQ_GUILD_ + "/users/" + uid + "/avatars/" + j.avatar + ".png?size=256";
+  if (j && j.user && j.user.avatar) return CDN + "avatars/" + uid + "/" + j.user.avatar + ".png?size=256";
+  return CDN + "embed/avatars/" + (Number(uid.slice(-1)) % 6) + ".png";
+}
+function rqFill_(m, cs, nick, face, botId) {   // the bot's message with the new officer's callsign and name in it; null if the old name can't be fully swapped out
+  const old = RQ_NICK_RE_.exec(rqText_(m))[0], oldCs = /^L-?\d{2,4}/.exec(old)[0], who = old.split("|")[1].replace(/^\s*PO\s*/, "").trim();
+  const sw = t => str_(t).split(old).join(nick).split(oldCs).join(cs), files = [], name = u => decodeURIComponent(str_(u).split("?")[0].split("/").pop());
+  const v2 = !!(Number(m.flags || 0) & 32768), add = (n, u, z) => { if (!files.some(f => f.name === n)) files.push({ name: n, url: str_(u), size: Number(z) || 0 }); return "attachment://" + n; };
+  // in a container only files the layout points at may be attached; in a plain message all of them are
+  if (!v2) (m.attachments || []).forEach(f => add(str_(f.filename), f.url, f.size));
+  const pic = o => { const u = str_(o && o.url), a = /\/(?:avatars|users)\/(\d{15,21})\//.exec(u); return { url: a && a[1] !== botId ? face : /\/(ephemeral-)?attachments\//.test(u) ? add(name(u), u) : u }; };   // a person's photo becomes the new officer's; the bot's own or a fixed picture stays
+  const walk = L => (L || []).map(c => { const x = Object.assign({}, c); if (x.type === 10) x.content = sw(x.content);
+    if (x.type === 13 && x.file) { x.file = { url: add(str_(x.name) || name(x.file.url), x.file.url, x.size) }; delete x.name; delete x.size; }
+    if (x.type === 11 && x.media) x.media = pic(x.media); if (x.type === 12) x.items = (x.items || []).map(y => Object.assign({}, y, { media: pic(y.media) }));
+    if (x.accessory) x.accessory = walk([x.accessory])[0]; if (x.components) x.components = walk(x.components); return x; });
+  const comps = walk(m.components), p = { allowed_mentions: { parse: [] } };
+  if (v2) { p.flags = 32768; p.components = comps; }
+  else { if (m.content) p.content = sw(m.content); if (comps.length) p.components = comps;
+    const E = (m.embeds || []).filter(e => !e.type || e.type === "rich").map(e => ({ title: e.title && sw(e.title), description: e.description && sw(e.description), url: e.url, color: e.color, footer: e.footer && { text: e.footer.text }, thumbnail: e.thumbnail && pic(e.thumbnail), image: e.image && pic(e.image), fields: (e.fields || []).map(f => ({ name: f.name, value: sw(f.value), inline: f.inline })) }));
+    if (E.length) p.embeds = E; }
+  const now = rqText_({ content: p.content, embeds: p.embeds, components: p.components }); if (now.indexOf(nick) === -1 || (who && nick.indexOf(who) === -1 && now.indexOf(who) !== -1)) return null;
+  return { payload: p, files: files, v2: v2 };
+}
+function rqDenied_(uid, reason) {   // the same "Denied" card LSPD Utility sends when Deny is pressed in Discord. "" when sent, else why not
+  const o = rqDmOpen_(uid); if (!o.ch) return o.why;
+  const r = rqApi_("post", "/channels/" + o.ch + "/messages", { flags: 32768, allowed_mentions: { parse: [] }, components: [{ type: 17, components: [
+    { type: 10, content: "# LSPD Roster Request - Denied" }, { type: 14 },
+    { type: 10, content: "Your roster request has been reviewed and unfortunately **denied**.\n\n**Reason:** " + (reason || "No reason given") + "\n\nIf you have questions, please contact a staff member." }] }] });
+  return r.c === 200 ? "" : Number(r.j && r.j.code) === 50007 ? "their DMs are closed to the bot" : r.why;
+}
+function rqWelcome_(q, cs, nick) {   // { ok, had: they already have it, note: something to know, why: not sent }
+  const me = rqApi_("get", "/users/@me"); if (me.c !== 200) return { ok: false, why: me.why };
+  const mine = rqDmWelcomes_(q.id, str_(me.j.id), q.at - 60000); if (!mine.ch) return { ok: false, why: "their DM couldn't be opened: " + mine.why };
+  if (mine.list.some(m => rqText_(m).indexOf(cs) !== -1)) return { ok: true, had: true };
+  const face = rqFace_(q.id), src = rqTemplate_(str_(me.j.id), q.id), own = src && rqFill_(src, cs, nick, face, str_(me.j.id));
+  const f = own || { payload: rqWelCard_(cs, nick, face), files: [], v2: true };
+  const blobs = [], lost = []; f.files.forEach(x => { try { if (x.size > 9e6) throw 0; const r = UrlFetchApp.fetch(x.url, { muteHttpExceptions: true }); if (r.getResponseCode() !== 200) throw 0; blobs.push(r.getBlob().setName(x.name.replace(/["\r\n]/g, ""))); } catch (e) { lost.push(x.name); } });
+  if (lost.length && f.v2) { const cut = L => L.filter(c => !(c.type === 13 && lost.some(n => c.file.url === "attachment://" + n))).map(c => c.components ? Object.assign({}, c, { components: cut(c.components) }) : c); f.payload.components = cut(f.payload.components); }
+  let c = 0, j = null; try { const o = { method: "post", headers: { Authorization: "Bot " + PROPS_.getProperty("BOT_TOKEN") } };
+    if (blobs.length) { const mp = multipart_(f.payload, blobs); o.contentType = mp.contentType; o.payload = mp.bytes; } else { o.contentType = "application/json"; o.payload = JSON.stringify(f.payload); }
+    const r = botFetch_("/channels/" + mine.ch + "/messages", o); c = r.getResponseCode(); try { j = JSON.parse(r.getContentText()); } catch (e) {} } catch (e) { return { ok: false, why: errMsg_(e) }; }
+  if (c !== 200) return { ok: false, why: Number(j && j.code) === 50007 ? "their DMs are closed to the bot" : "Discord said " + c + (j && j.message ? " (" + clip_(str_(j.message), 120) + ")" : "") };
+  return { ok: true, note: !own || !f.files.length ? "the welcome DM went out without the FiveM plugin file (SirenSetting_Limit_Adjuster.asi), because no earlier copy of it was found. Send them the file by hand" : lost.length ? "the welcome DM went out without its file (" + lost.join(", ") + ")" : "" };
+}
 function rqBoard_() {
   let spots = { rows: [] }, on = {}, err = "", past = [], pastErr = ""; try { spots = rqSpots_(); on = rqOnRoster_(spots); } catch (e) { err = errMsg_(e); }
   try { past = rqPast_(); } catch (e) { pastErr = errMsg_(e); }
@@ -7611,7 +7689,7 @@ function rqBoard_() {
     const L = log[q.msg], w = on[q.id] || null;
     if (L) { q.st = L.st; q.by = L.by; q.byId = ""; q.cs = L.cs; q.reason = L.reason; q.doneAt = L.at; }
     if (q.byId && q.st !== "waiting") { const p = rosterPerson_(q.byId); q.by = p ? ((p.callsign ? p.callsign + " | " : "") + p.name) : "Discord user " + q.byId; }
-    q.suggest = rqName_(q.name); q.roster = w; q.dup = !!seen[q.id]; seen[q.id] = 1;
+    q.suggest = rqRosterName_(q.name); q.roster = w; q.dup = !!seen[q.id]; seen[q.id] = 1;
     // accepted with the button in Discord, but nobody has given them a spot yet (last 14 days, and not since removed)
     if (q.st === "accepted" && !w && !L && !q.dup && !err && now - q.at < 14 * 864e5 && !(removed[q.id] > q.at)) q.st = "needscs";
     delete q.byId; return q;
@@ -7621,13 +7699,13 @@ function rqBoard_() {
   todo.filter(q => !q.roster && !q.dup).slice(0, 12).forEach(q => { const g = rqApi_("get", "/guilds/" + RQ_GUILD_ + "/members/" + q.id); if (g.c === 200 && g.j) q.nickCs = callsignIn_(g.j.nick).toUpperCase(); else if (g.c === 404) q.left = true; });
   todo.forEach(q => { q.found = rqLookup_(q.id, q.suggest, past, dept); });
   const bot = rqApi_("get", "/users/@me");
-  return { ok: true, error: err, discordError: derr, dms: dmOn_(), items: todo.concat(items.filter(q => !open(q)).slice(0, 40)), open: spots.rows.filter(x => x.open).map(x => x.cs), spots: spots.rows.length,
+  return { ok: true, v: BACKEND_VERSION, error: err, discordError: derr, dms: dmOn_(), items: todo.concat(items.filter(q => !open(q)).slice(0, 40)), open: spots.rows.filter(x => x.open).map(x => x.cs), spots: spots.rows.length,
     tabs: past.map(p => ({ name: p.tab, kind: p.kind })), tabsError: pastErr, sameBot: bot.c === 200 && poster ? str_(bot.j.id) === poster : null, bot: bot.c === 200 ? str_(bot.j.global_name || bot.j.username) : "", roles: RQ_ROLES_.map(x => x.name),
     channel: "https://discord.com/channels/" + RQ_GUILD_ + "/" + RQ_CHANNEL_, at: now };
 }
 // the post after a decision: old "… by" / pending lines out, the new line above the buttons, Approve and Deny greyed out (the Roster link stays)
-function rqMarked_(m, line) {
-  const drop = t => { let by = false; return str_(t).split("\n").filter(x => { if (RQ_BY_RE_.test(x)) { by = true; return false; }
+function rqMarked_(m, line, keep) {   // keep = leave the earlier "Accepted by" line in place, so the post shows both decisions
+  const drop = t => { if (keep) return str_(t); let by = false; return str_(t).split("\n").filter(x => { if (RQ_BY_RE_.test(x)) { by = true; return false; }
     return !(by && /^\W*(reason|callsign)\W*:/i.test(x)) && !/^\W*(status\W*)?(pending|awaiting|waiting)\b/i.test(x); }).join("\n").trim(); };
   const btns = L => (L || []).map(c => { const x = Object.assign({}, c); if (x.type === 2 && x.custom_id) x.disabled = true; if (x.components) x.components = btns(x.components); return x; });
   let C = btns(m.components);
@@ -7638,12 +7716,12 @@ function rqMarked_(m, line) {
     L.splice(i, 0, add); return { flags: 32768, components: C, allowed_mentions: { parse: [] } };
   }
   const E = (m.embeds || []).map(e => ({ title: e.title, description: e.description, url: e.url, color: e.color, timestamp: e.timestamp, footer: e.footer && { text: e.footer.text }, author: e.author && { name: e.author.name }, thumbnail: e.thumbnail && { url: e.thumbnail.url }, image: e.image && { url: e.image.url },
-    fields: (e.fields || []).filter(f => !RQ_BY_RE_.test(f.name)).map(f => ({ name: f.name, value: f.value, inline: f.inline })) }));
+    fields: (e.fields || []).filter(f => keep || !RQ_BY_RE_.test(f.name)).map(f => ({ name: f.name, value: f.value, inline: f.inline })) }));
   if (E.length) { E[0].description = [drop(E[0].description), line].filter(Boolean).join("\n\n"); return { embeds: E, components: C, allowed_mentions: { parse: [] } }; }
   return { content: clip_([drop(m.content), line].filter(Boolean).join("\n"), 1990), components: C, allowed_mentions: { parse: [] } };
 }
-function rqTell_(m, line) {   // mark the post; if this bot didn't write it, answer under it instead. "" when it worked, else what went wrong
-  const r = rqApi_("patch", "/channels/" + RQ_CHANNEL_ + "/messages/" + m.id, rqMarked_(m, line)); if (r.c === 200) return { ok: true, how: "post updated" };
+function rqTell_(m, line, keep) {   // mark the post; if this bot didn't write it, answer under it instead. "" when it worked, else what went wrong
+  const r = rqApi_("patch", "/channels/" + RQ_CHANNEL_ + "/messages/" + m.id, rqMarked_(m, line, keep)); if (r.c === 200) return { ok: true, how: "post updated" };
   const p = rqApi_("post", "/channels/" + RQ_CHANNEL_ + "/messages", { content: clip_(line, 1900), message_reference: { message_id: str_(m.id), fail_if_not_exists: false }, allowed_mentions: { parse: [] } });
   if (p.c === 200) return { ok: true, how: "answered under the post", note: "the post itself couldn't be changed (" + r.why + "), so the answer was put under it. Its buttons still work in Discord." };
   return { ok: false, how: "not updated: " + r.why, note: "the Discord post couldn't be updated: " + r.why };
@@ -7658,13 +7736,17 @@ function rqHandle_(d) {
   const q = rqParse_(g.j); if (!q) return { ok: false, error: "That post isn't a roster request." };
   if (a === "rqCheck") return Object.assign({ ok: true, pun: rqPunish_(q.id) });
   if (a === "rqDms") return rqDms_(q);
+  if (a === "rqWelcome") {   // send the welcome to someone already on the Onboarding roster who didn't get it
+    const w = rqOnRoster_(rqSpots_())[q.id]; if (!w || w.tab !== "Onboarding") return { ok: false, error: "They need a spot on the Onboarding roster first." };
+    const z = rqWelcome_(q, w.cs, rqNick_(w.cs, rqRosterName_(w.name))); return z.ok ? z : { ok: false, error: "The welcome DM wasn't sent: " + z.why + "." }; }
   const who = pbWho_(acctProfile_(acct)) || acct.username, accept = a === "rqAccept", reason = clip_(str_(d.reason).replace(/\s+/g, " "), 300), name = accept && str_(d.name) ? rqRosterName_(d.name) : "";
   const out = withLock_(() => {
     const L = rqLog_()[mid], sh = rqSheet_(), row = (dec, cs) => { sh.appendRow(["'" + mid, "'" + q.id, cellSafe_(name || q.name), dec, cs, cellSafe_(reason), cellSafe_(who), new Date(), ""]); return sh.getLastRow(); };
     if (!accept) {
       if (L ? L.st === "denied" : q.st === "denied") return { ok: false, error: "This request was already denied. Refresh the page." };
-      if (L ? L.st === "accepted" : q.st === "accepted") return { ok: false, error: "This request was already accepted. Refresh the page." };
-      return { ok: true, row: row("denied", "") };
+      if (L && L.st === "accepted") return { ok: false, error: "This request was already accepted here. Refresh the page." };
+      if (q.st === "accepted") { const has = rqOnRoster_(rqSpots_())[q.id]; if (has) return { ok: false, error: "They're already on the " + has.tab + " roster as " + has.cs + ". Take them off through Onboarding removals instead." }; }
+      return { ok: true, after: q.st === "accepted", row: row("denied", "") };
     }
     const S = rqSpots_(), have = rqOnRoster_(S)[q.id];
     if (have) {   // already on a roster: no second spot, only close the request
@@ -7688,8 +7770,8 @@ function rqHandle_(d) {
   if (accept && !out.had) try { const c = CacheService.getScriptCache(), oid = rosterTabByName_(ONBOARD_TAB_), k = "roster_tab6_" + oid;
     c.removeAll(["promo_people", "promo_view_onboard", "roster_calls2", "rp_" + q.id].concat(oid == null ? [] : [k, k + "_all", k + "_" + RANK_COL_, k + "_" + RANK_COL_ + "_all", k + "_" + RANK_COL_ + TIG_COL_, k + "_" + RANK_COL_ + TIG_COL_ + "_all", k + "_" + RANK_COL_ + TIG_COL_ + OB_DATE_COL_ + "_all"])); } catch (e) {}
   // the roster is saved; everything below is Discord, and a problem there is reported without undoing the decision
-  const notes = [], line = accept ? "✅ **Accepted by:** <@" + acct.id + ">\n**Callsign:** `" + out.cs + "`" : "❌ **Denied by:** <@" + acct.id + ">" + (reason ? "\n**Reason:** " + reason : "");
-  const t = rqTell_(g.j, line); if (t.note) notes.push(t.note); let how = t.how;
+  const notes = [], line = accept ? "✅ **Accepted by:** <@" + acct.id + ">\n**Callsign:** `" + out.cs + "`" : "❌ **Denied by:** <@" + acct.id + ">" + (out.after ? " (after it was accepted)" : "") + (reason ? "\n**Reason:** " + reason : "");
+  const t = rqTell_(g.j, line, out.after); if (t.note) notes.push(t.note); let how = t.how;
   const audit = "Roster request accepted in the LSPD MDT by " + who + " [" + acct.id + "]";
   if (accept && !out.had) {
     (out.miss || []).forEach(x => notes.push("the roster sheet didn't take " + x + " on " + out.cs));
@@ -7698,8 +7780,8 @@ function rqHandle_(d) {
     const bad = []; let why = ""; RQ_ROLES_.forEach(x => { const z = rqApi_("put", "/guilds/" + RQ_GUILD_ + "/members/" + q.id + "/roles/" + x.id, null, audit); if (z.c !== 204 && z.c !== 200) { bad.push(x.name); why = z.why + (z.c === 403 ? ", the bot needs Manage Roles and its own role above these" : ""); } });
     if (bad.length) notes.push("these roles weren't added: " + bad.join(", ") + " (" + why + ")"); if (bad.length < RQ_ROLES_.length) how += " · roles added: " + RQ_ROLES_.filter(x => bad.indexOf(x.name) === -1).map(x => x.name).join(", ");
   }
-  if (d.dm !== false && dmOn_() && !out.had) { const sent = dm_(q.id, accept ? "✅ Your LSPD roster request was accepted. Your callsign is **" + out.cs + "**. Welcome to the LSPD!" : "❌ Your LSPD roster request was denied." + (reason ? "\nReason: " + reason : ""));
-    if (sent) how += " · DM sent"; else notes.push("the DM didn't go through (their DMs may be closed)"); }
+  if (accept && !out.had) { const w = rqWelcome_(q, out.cs, out.nick); if (!w.ok) notes.push("the welcome DM wasn't sent: " + w.why); else { how += w.had ? " · already had the welcome DM" : " · welcome DM sent"; out.dm = true; if (w.note) notes.push(w.note); } }
+  if (!accept) { const bad = rqDenied_(q.id, reason); if (bad) notes.push("the denied DM wasn't sent: " + bad); else how += " · denied DM sent"; }
   try { rqSheet_().getRange(out.row, 9).setValue(cellSafe_(clip_(how + (notes.length ? " · " + notes.join("; ") : ""), 400))); } catch (e) {}
   return { ok: true, st: accept ? "accepted" : "denied", cs: out.cs || "", had: !!out.had, name: name || q.name, by: who, nick: out.nickSet || "", notes: notes };
 }

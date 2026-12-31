@@ -1278,3 +1278,7 @@ button.pbx-box:hover{border-color:var(--green)}
 .rq-f.warn i,.rq-f.unk i{background:rgba(255,190,61,.16);color:var(--amber)}.rq-f.unk b,.rq-f.warn b{color:#fcd34d}.rq-f.info i{background:rgba(76,141,255,.16);color:var(--blue2)}
 .rq-pl{display:grid;gap:6px;padding:6px 11px 11px 40px}.rq-pl a{padding:7px 10px;border-radius:8px;background:rgba(255,255,255,.04);font-size:13px}.rq-pl a:hover{background:rgba(255,255,255,.08)}.rq-pl small{display:block;color:var(--mute);font-size:12px}
 .rq-dm{white-space:pre-wrap;overflow-wrap:anywhere;padding:11px 13px;border-radius:10px;border:1px solid var(--line2);background:#0b1220;font-size:13.5px}.rq-dm small{display:block;color:var(--mute);font-size:11.5px;margin-bottom:5px}
+.rq-acts .rq-no.big{flex:1}
+.rq-past{padding:10px 12px;border-radius:10px;border:1px solid rgba(255,93,108,.45);background:rgba(255,93,108,.1)}
+.rq-past b{display:block;font-size:14px}.rq-past small{display:block;font-size:12.5px;color:var(--mute);margin-top:2px}
+.rq-past.no b{color:#ffb3ba}.rq-past.ok{border-color:rgba(52,217,150,.4);background:rgba(52,217,150,.07)}.rq-past.ok small{color:#86efac}.rq-past.unk{border-color:rgba(255,190,61,.4);background:rgba(255,190,61,.07)}

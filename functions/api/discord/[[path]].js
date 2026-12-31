@@ -18,7 +18,7 @@ export async function onRequest({ request }) {
   if (!ALLOW.some(([m, re]) => m.includes(request.method) && re.test(path))) return say(403, 'The MDT relay does not pass on this call.');
   const headers = { authorization: auth, 'user-agent': 'DiscordBot (https://lspdisthebest.net, 1.0)' };
   for (const h of ['content-type', 'x-audit-log-reason']) if (request.headers.get(h)) headers[h] = request.headers.get(h);
-  const body = request.method === 'GET' ? undefined : await request.text();
+  const body = request.method === 'GET' ? undefined : await request.arrayBuffer();   // bytes, so attached files get through untouched
   let r; try { r = await fetch('https://discord.com/api/v10' + path + url.search, { method: request.method, headers, body }); } catch (_) { return say(502, 'Discord could not be reached.'); }
   const out = { 'content-type': r.headers.get('content-type') || 'application/json', 'cache-control': 'no-store', 'x-lspd-relay': '1' };
   if (r.headers.get('retry-after')) out['retry-after'] = r.headers.get('retry-after');

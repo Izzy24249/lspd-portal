@@ -10,7 +10,7 @@
   async function call(action, extra) {
     const r = await Portal.post(Object.assign({ action: action, session: M().session }, extra || {})).catch(() => null);
     if (!r) return { ok: false, error: "Couldn't reach the server." };
-    if (r.error === "AUTH") r.error = r.message ? "This page needs WebApp.gs version 217. Paste the new version into Apps Script and deploy it." : "Your MDT session expired. Sign on again.";
+    if (r.error === "AUTH") r.error = r.message ? "This page needs WebApp.gs version 224. Paste the new version into Apps Script and deploy it." : "Your MDT session expired. Sign on again.";
     return r;
   }
   function load() { if (LOADING) return; LOADING = true; call("rqBoard").then(r => { LOADING = false; if (r.ok || !B || !B.ok) B = r; else M().toast(r.error); redraw(); checks(); }); }
@@ -25,10 +25,31 @@
   const ed = q => ED[q.msg] || (ED[q.msg] = { name: q.suggest || q.name, cs: "" });
   const key = c => String(c || "").replace(/\W/g, "").toUpperCase();
   // each waiting request is offered its own next open callsign, so two cards never suggest the same one
+  // their termination / blacklist with its dates, from the roster tabs and the punishment posts. The rule: 14 days after a termination they can reapply
+  const DAY = 864e5, WAIT = 14, dstr = t => new Date(t).toLocaleDateString("en-US", { month: "short", day: "numeric", year: "numeric" });
+  const lenOf = t => { const m = /(\d+)\s*(day|week|month|year)/i.exec(t || ""); return m ? m[1] * { day: 1, week: 7, month: 30, year: 365 }[m[2].toLowerCase()] : 0; };
+  function past(q) {
+    const p = PUN[q.msg], L = ((p && p.ok && p.list) || []).filter(x => /terminat|blacklist/i.test(x.what)), out = [];
+    const best = no => (no && L.find(x => String(x.no).toUpperCase() === no)) || L.find(x => x.len) || L[0];
+    (q.found || []).filter(x => x.sure && x.kind === "black").forEach(x => { const y = best(x.no) || {}, at = x.when || y.at || 0, days = x.days || lenOf(y.len), perm = x.perm || /perm|indef/i.test(y.len || "");
+      out.push({ k: "Blacklisted", at: at, end: !perm && at && days ? at + days * DAY : 0, perm: perm, days: days }); });
+    const terms = (q.found || []).filter(x => x.sure && x.kind === "term").map(x => ({ at: x.when || 0, days: x.days || WAIT })).concat(L.filter(x => /terminat/i.test(x.what)).map(x => ({ at: x.at, days: lenOf(x.len) || WAIT })));
+    if (terms.length) { const t = terms.sort((a, b) => b.at - a.at)[0]; out.push({ k: "Terminated", at: t.at, end: t.at ? t.at + t.days * DAY : 0, days: t.days }); }
+    if (!out.some(x => x.k === "Blacklisted")) { const b = L.find(x => /blacklist/i.test(x.what)); if (b) { const days = lenOf(b.len) || lenOf((best(b.no) || {}).len); out.push({ k: "Blacklisted", at: b.at, end: days ? b.at + days * DAY : 0, perm: /perm|indef/i.test(b.len || ""), days: days }); } }
+    out.forEach(x => { x.now = x.k === "Blacklisted" ? !x.end || x.end > Date.now() : !!x.end && x.end > Date.now(); });
+    return out;
+  }
+  function pastHTML(q) {
+    return past(q).map(x => { const ago = x.at ? Math.max(0, Math.floor((Date.now() - x.at) / DAY)) : 0;
+      return '<div class="rq-past ' + (x.now ? "no" : x.at ? "ok" : "unk") + '"><b>' + x.k + (x.at ? " " + dstr(x.at) + " · " + (ago ? ago + " day" + (ago === 1 ? "" : "s") + " ago" : "today") : ": date not found") + "</b><small>" +
+        (x.perm ? "Permanent." : !x.end ? (x.k === "Blacklisted" ? "No end date found. Check the case before you decide." : "Check when it happened before you decide.") : x.now ? (x.days + " days are up on " + dstr(x.end) + ". They can reapply then.") : "✓ More than " + x.days + " days ago. The wait ended " + dstr(x.end) + ", so they can reapply.") + "</small></div>"; }).join("");
+  }
+  function barred(q) { if (q.roster) return ""; const x = past(q).find(y => y.now); return x ? x.k.toLowerCase() : ""; }
+  const shut = q => barred(q) && !ed(q).force;
   function picks() {
-    const used = {}, out = {}; B.items.filter(q => isOpen(q) && !q.roster).forEach(q => { const c = ed(q).cs; if (c && B.open.indexOf(c) !== -1) { used[c] = 1; out[q.msg] = c; } });
-    B.items.filter(q => isOpen(q) && !q.roster && !out[q.msg] && q.nickCs).forEach(q => { const c = B.open.find(x => key(x) === key(q.nickCs)); if (c && !used[c]) { used[c] = 1; out[q.msg] = c; } });
-    B.items.filter(q => isOpen(q) && !q.roster && !out[q.msg]).forEach(q => { const c = B.open.find(x => !used[x]); if (c) { used[c] = 1; out[q.msg] = c; } });
+    const used = {}, out = {}; B.items.filter(q => isOpen(q) && !q.roster && !shut(q)).forEach(q => { const c = ed(q).cs; if (c && B.open.indexOf(c) !== -1) { used[c] = 1; out[q.msg] = c; } });
+    B.items.filter(q => isOpen(q) && !q.roster && !shut(q) && !out[q.msg] && q.nickCs).forEach(q => { const c = B.open.find(x => key(x) === key(q.nickCs)); if (c && !used[c]) { used[c] = 1; out[q.msg] = c; } });
+    B.items.filter(q => isOpen(q) && !q.roster && !shut(q) && !out[q.msg]).forEach(q => { const c = B.open.find(x => !used[x]); if (c) { used[c] = 1; out[q.msg] = c; } });
     return out;
   }
   function chip(q) {
@@ -38,7 +59,7 @@
   // background: one line per place that was checked. Anything that couldn't be checked says so, it never reads as clear
   function flags(q) {
     const F = q.found || [], L = [], line = (c, t, d) => L.push({ c: c, t: t, d: d || "" }), sure = k => F.filter(x => x.kind === k && x.sure), like = k => F.filter(x => x.kind === k && !x.sure);
-    const show = (k, label, bad) => { sure(k).forEach(x => line("no", label + ": found by Discord ID", x.tab + " row " + x.row + " · " + x.info)); if (!sure(k).length) like(k).forEach(x => line("warn", label + ": same name, different or no ID", x.tab + (x.row ? " row " + x.row : "") + " · " + x.info));
+    const show = (k, label, bad) => { sure(k).forEach(x => line(past(q).some(y => y.now && y.k === (k === "black" ? "Blacklisted" : "Terminated")) || !past(q).length ? "no" : "warn", label + ": found by Discord ID", x.tab + " row " + x.row + " · " + x.info)); if (!sure(k).length) like(k).forEach(x => line("warn", label + ": same name, different or no ID", x.tab + (x.row ? " row " + x.row : "") + " · " + x.info));
       if (!sure(k).length && !like(k).length) line("ok", label + ": not found"); };
     const has = k => (B.tabs || []).some(t => t.kind === k);
     if (B.error) line("unk", "Main and Onboarding rosters: couldn't check", B.error);
@@ -61,17 +82,18 @@
     let h = '<article class="rq-c st-' + q.st + '"><div class="rq-top"><div><b class="rq-nm">' + esc(q.name || "No name given") + "</b><small>Discord ID " + esc(q.id) + " · " + "requested " + ago(q.at) + '</small></div><div class="rq-chips">' + chip(q) + (q.dup && open ? '<span class="pbx-chip no">OLDER DUPLICATE</span>' : "") + "</div></div>";
     if (!open) {
       h += '<div class="rq-foot"><small>' + (q.st === "accepted" ? "Accepted" : "Denied") + (q.by ? " by " + esc(q.by) : "") + (q.doneAt ? " · " + ago(q.doneAt) : "") + (q.reason ? " · " + esc(q.reason) : "") + (q.roster ? " · now " + esc(q.roster.cs + " " + q.roster.name) : "") + "</small>" +
-        (q.st === "denied" && !q.dup ? '<button class="pbx-btn ghost" data-rqreopen' + k + ">APPROVE INSTEAD</button>" : "") + (q.st === "accepted" && Date.now() - q.at < 30 * 864e5 ? '<button class="pbx-btn ghost" data-rqdm' + k + ">SEE THE BOT'S DM</button>" : "") + "</div>";
+        (q.st === "denied" && !q.dup ? '<button class="pbx-btn ghost" data-rqreopen' + k + ">APPROVE INSTEAD</button>" : "") + (q.st === "accepted" && Date.now() - q.at < 30 * 864e5 ? '<button class="pbx-btn ghost" data-rqdm' + k + ">SEE THE BOT'S DM</button>" + (q.roster && q.roster.tab === "Onboarding" ? '<button class="pbx-btn ghost" data-rqwel' + k + ">" + (busy ? "SENDING…" : "SEND WELCOME DM") + "</button>" : "") : "") + "</div>";
       return h + "</article>";
     }
-    h += backHTML(q);
+    h += pastHTML(q) + backHTML(q);
+    if (shut(q)) return h + '<p class="rq-note"><b>' + esc(q.name) + " is " + barred(q) + '</b>, so no callsign is set aside for them.</p><div class="rq-acts"><button class="pbx-btn rq-no big" data-rqno' + k + ">" + (busy ? "SAVING…" : "✕ DENY") + '</button><button class="pbx-btn ghost" data-rqforce' + k + ">APPROVE ANYWAY…</button></div></article>";
     if (q.roster) h += '<p class="rq-note">Already on the ' + esc(q.roster.tab) + " roster as <b>" + esc(q.roster.cs + " · " + q.roster.name) + "</b>, so no new callsign is needed.</p>";
     else h += '<div class="rq-form"><label>Name on the roster<input data-rqname maxlength="40" value="' + esc(e.name) + '"' + k + "></label>" +
       "<label>Callsign<select data-rqcs" + k + ">" + (B.open.length ? B.open.map(c => "<option" + (c === cs ? " selected" : "") + ">" + esc(c) + "</option>").join("") : "<option value=\"\">No open spots</option>") + "</select></label></div>" +
       (q.left ? '<p class="rq-note">⚠ They\'re not in the LSPD Discord right now.</p>' : q.nickCs ? '<p class="rq-note">Their Discord nickname already has <b>' + esc(q.nickCs) + "</b>" + (B.open.some(c => key(c) === key(q.nickCs)) ? "." : ", but that spot is taken on the Onboarding roster.") + "</p>" : "") +
-      '<p class="rq-note">Also sets the nickname <b data-rqnk>' + esc((cs || "L-8XX") + " | PO " + e.name.trim() + " | LSPD") + "</b> and adds " + esc((B.roles || []).join(", ")) + ".</p>";
+      '<p class="rq-note">Also sets the nickname <b data-rqnk>' + esc((cs || "L-8XX") + " | PO " + e.name.trim() + " | LSPD") + "</b> and adds " + esc((B.roles || []).join(", ")) + ", then sends them the bot's welcome DM.</p>";
     return h + '<div class="rq-acts"><button class="pbx-btn go" data-rqok' + k + (!q.roster && !cs ? " disabled" : "") + ">" + (busy ? "SAVING…" : q.roster ? "✓ MARK ACCEPTED" : "✓ APPROVE" + (cs ? " AS " + esc(cs) : "")) + "</button>" +
-      (q.st === "waiting" ? '<button class="pbx-btn rq-no" data-rqno' + k + ">✕ DENY</button>" : "") + "</div></article>";
+      (!q.re && !q.roster || q.st === "waiting" ? '<button class="pbx-btn rq-no" data-rqno' + k + ">✕ DENY</button>" : "") + "</div></article>";
   }
   // the terminal redraws itself every few minutes: keep the cursor in the name box while typing
   function keepFocus() {
@@ -84,8 +106,9 @@
       (B && B.channel ? '<a class="btn ghost" href="' + esc(B.channel) + '" target="_blank" rel="noopener">OPEN IN DISCORD ↗</a>' : "") + '<button class="btn ghost" data-rqrefresh' + (LOADING ? " disabled" : "") + ">↻ REFRESH</button></div></div>";
     if (!B) { load(); return h + '<div class="boot"><i></i>READING THE REQUEST CHANNEL…</div></div>'; }
     if (!B.ok) return h + '<div class="empty">' + esc(B.error || "Couldn't load.") + "</div></div>";
-    const wait = B.items.filter(q => q.st === "waiting"), need = B.items.filter(q => q.st === "needscs" && !q.re);
+    const wait = B.items.filter(q => q.st === "waiting"), need = B.items.filter(q => q.st === "needscs" && !q.re && !shut(q));
     h += '<div class="pbx-stats ob-stats"><div class="list"><b>' + wait.length + "</b><small>Waiting</small></div><div><b>" + need.length + "</b><small>Need a callsign</small></div><div" + (B.open.length ? ' class="ready"' : ' class="nl"') + "><b>" + B.open.length + "</b><small>Open callsigns</small></div><div><b>" + (B.open[0] ? esc(B.open[0]) : "—") + "</b><small>Next open</small></div></div>";
+    if ((B.v || 0) < 224) h += '<div class="cd-warn">The backend is on an older version, so Deny on accepted requests, termination dates and the bot\'s DMs won\'t work yet. Paste WebApp.gs version 224 into Apps Script and deploy it as a new version.</div>';
     if (B.sameBot === false) h += '<div class="cd-warn">The requests are posted by a different bot than the MDT\'s (' + esc(B.bot) + "). The MDT can't edit those posts, so its answer goes under them and their buttons keep working in Discord.</div>";
     if (B.discordError) h += '<div class="pbx-alert">Couldn\'t read the request channel: ' + esc(B.discordError) + "</div>";
     if (B.error) h += '<div class="pbx-alert">' + esc(B.error) + "</div>";
@@ -115,7 +138,7 @@
     }
     e.cs = cs; BUSY[q.msg] = 1; redraw();   // hold this callsign so the next card doesn't offer it while it saves
     const known = (q.found || []).some(x => x.kind === "black" && x.sure);
-    call("rqAccept", { msg: q.msg, callsign: cs, name: e.name.trim(), override: !!sure && known }).then(r => finish(q, r, "✓ " + (r.name || q.name) + " is " + (r.cs || cs)));
+    call("rqAccept", { msg: q.msg, callsign: cs, name: e.name.trim(), override: known && (!!sure || !barred(q)) }).then(r => finish(q, r, "✓ " + (r.name || q.name) + " is " + (r.cs || cs)));
   }
   function seeDm(q) {
     M().toast("Reading the bot's messages…");
@@ -124,11 +147,16 @@
         (L.length ? '<div class="rq-end"><button class="btn ghost" id="rqDmC">COPY</button><button class="btn" data-close>CLOSE</button></div>' : '<div class="rq-end"><button class="btn" data-close>CLOSE</button></div>'));
       const c = document.getElementById("rqDmC"); if (c) c.onclick = () => navigator.clipboard.writeText(L.map(x => x.text).join("\n\n")).then(() => M().toast("Copied")); });
   }
+  function welcome(q) {
+    if (BUSY[q.msg]) return; BUSY[q.msg] = 1; redraw();
+    call("rqWelcome", { msg: q.msg }).then(r => { delete BUSY[q.msg]; redraw();
+      M().modal('<h3 class="rq-h">' + (!r.ok ? "NOT SENT" : r.had ? "ALREADY SENT" : "WELCOME DM SENT") + '</h3><p class="rq-p">' + esc(!r.ok ? r.error : r.had ? q.name + " already has the welcome message with this callsign, so it wasn't sent again." : "The bot sent " + q.name + " the welcome message with " + q.roster.cs + "." + (r.note ? " Heads up: " + r.note + "." : "")) + '</p><div class="rq-end"><button class="btn" data-close>OK</button></div>'); });
+  }
   function deny(q) {
-    const m = M().modal('<h3 class="rq-h">DENY ' + esc((q.name || "request").toUpperCase()) + '</h3><p class="rq-p">The reason is shown on the Discord post' + (B.dms ? " and sent to them in a DM" : "") + '.</p><div class="rq-rs">' + REASONS.map(r => '<button type="button" class="pbx-btn ghost" data-rqr>' + esc(r) + "</button>").join("") + '</div><textarea id="rqWhy" maxlength="300" rows="3" placeholder="Reason" aria-label="Reason"></textarea><div class="rq-end"><button class="btn ghost" data-close>CANCEL</button><button class="btn ob-push" id="rqGo" disabled>DENY REQUEST</button></div>');
+    const m = M().modal('<h3 class="rq-h">DENY ' + esc((q.name || "request").toUpperCase()) + '</h3><p class="rq-p">The bot DMs them its denied message with this reason. The reason also shows on the Discord post.' + (q.st === "needscs" ? " The post keeps who accepted it and adds your denial. Any roles or nickname they were already given in Discord stay until someone removes them." : "") + '</p><div class="rq-rs">' + REASONS.map(r => '<button type="button" class="pbx-btn ghost" data-rqr>' + esc(r) + "</button>").join("") + '</div><textarea id="rqWhy" maxlength="300" rows="3" placeholder="Reason" aria-label="Reason"></textarea><div class="rq-end"><button class="btn ghost" data-close>CANCEL</button><button class="btn ob-push" id="rqGo" disabled>DENY AND SEND</button></div>');
     const w = m.querySelector("#rqWhy"), g = m.querySelector("#rqGo"), chk = () => { g.disabled = !w.value.trim(); }; w.oninput = chk; w.focus();
     m.querySelectorAll("[data-rqr]").forEach(b => b.onclick = () => { w.value = b.textContent; chk(); w.focus(); });
-    g.onclick = () => { const why = w.value.trim(); m.hidden = true; BUSY[q.msg] = 1; redraw(); call("rqDeny", { msg: q.msg, reason: why }).then(r => { if (r.ok) q.reason = why; finish(q, r, "Request denied"); }); };
+    g.onclick = () => { const why = w.value.trim(); m.hidden = true; BUSY[q.msg] = 1; redraw(); call("rqDeny", { msg: q.msg, reason: why }).then(r => { if (r.ok) q.reason = why; finish(q, r, r.ok && !r.notes.length ? "Request denied and DM sent" : "Request denied"); }); };
   }
   document.addEventListener("click", e => {
     const t = e.target; if (!t.closest || !document.querySelector(".rq-wrap")) return; let b;
@@ -136,6 +164,8 @@
     if ((b = t.closest("[data-rqshow]"))) { SHOW = b.dataset.rqshow; redraw(); return; }
     if ((b = t.closest("[data-rqok]"))) { approve(get(b)); return; }
     if ((b = t.closest("[data-rqdm]"))) { seeDm(get(b)); return; }
+    if ((b = t.closest("[data-rqforce]"))) { ed(get(b)).force = true; redraw(); return; }
+    if ((b = t.closest("[data-rqwel]"))) { welcome(get(b)); return; }
     if ((b = t.closest("[data-rqcmd]"))) { const q = get(b); navigator.clipboard.writeText("/punishment record member:" + q.id).then(() => M().toast("Copied. Paste it in Discord to run it.")); return; }
     if ((b = t.closest("[data-rqno]"))) { deny(get(b)); return; }
     if ((b = t.closest("[data-rqreopen]"))) { const q = get(b); q.st = "needscs"; q.re = true; SHOW = "open"; redraw(); checks(); }
