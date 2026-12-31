@@ -367,6 +367,30 @@ window.Portal = (function () {
   // column widths: "narrow" | "normal" | "wide" (searchable lists default to wide)
   const colW = c => ({ narrow: ".45fr", wide: "2.1fr" }[c.width || (c.type === "search" || c.type === "officer" ? "wide" : "normal")] || "1fr");
   const hudCols = b => (b.columns || []).slice(0, 5).map(c => "minmax(0," + colW(c) + ")").join(" ") + " " + (b.check && b.check.id ? "minmax(118px,auto)" : "44px");
+  // ---- location boxes: postal -> the streets at that postal -> cross street ----
+  // data/streets.json: [street names, one row per postal of [street, ...streets it crosses near there]] made from the
+  // game's road points and the same postals as the MDT city map. LOC: the location box on each division's report
+  // ("postal": the form's own postal box, drawn inside the picker). A text box can also turn it on with "streets": true.
+  const LOC = { teu: { f: "teuLoc", postal: "teuPostal" }, k9: { f: "k9Area" }, cru: { f: "cruLocation" }, cidcase: { f: "ccLocation" } };
+  let STREETS = null, streetsReq = null;
+  const loadStreets = () => streetsReq || (streetsReq = fetch("data/streets.json").then(r => { if (!r.ok) throw 0; return r.json(); }).then(j => { STREETS = { n: j[0], p: j[1] }; }).catch(() => { STREETS = { n: [], p: [] }; }));
+  const locOf = (f, form) => { if (!form || !f || f.type !== "text" || f.streets === false) return null; const d = LOC[form.id]; return d && d.f === f.id ? d : f.streets ? { f: f.id } : null; };
+  const ST_WORDS = { street: "st", avenue: "ave", boulevard: "blvd", drive: "dr", road: "rd", freeway: "fwy", highway: "hwy", parkway: "pkwy", place: "pl", lane: "ln", court: "ct" };
+  const streetKey = s => String(s || "").toLowerCase().replace(/[^a-z0-9 ]/g, "").split(/\s+/).filter(Boolean).map(w => ST_WORDS[w] || w).join(" ");
+  function streetFind(s) {   // "Strawberry Avenue" or "Strawberry" -> "Strawberry Ave"
+    const k = streetKey(s); if (!k || !STREETS) return "";
+    const hit = STREETS.n.find(n => streetKey(n) === k); if (hit) return hit;
+    const some = STREETS.n.filter(n => streetKey(n).replace(/ \w+$/, "") === k); return some.length === 1 ? some[0] : "";
+  }
+  function locHTML(f, d, b, rest) {
+    const pf = d.postal && (b.fields || []).find(x => x.id === d.postal), lb = (t, r) => `<span class="hud-lbl">${t}${r ? req(f) : ""}</span>`;
+    return `<div class="loc${pf ? "" : " own"}" data-loc="${esc(f.id)}" role="group" aria-label="${esc(String(f.label || "Location").replace(/:\s*$/, ""))}">
+      <label class="hud-field loc-p">${lb("Postal", !pf && f.required)}<input class="g" type="text" inputmode="numeric" maxlength="4" data-lp ${pf ? `data-f="${esc(pf.id)}"` : ""} placeholder="745" autocomplete="off"></label>
+      <label class="hud-field loc-s">${lb("Primary Street", f.required)}<select class="g" data-l1></select></label>
+      <label class="hud-field loc-s">${lb("Cross Street")}<select class="g" data-l2></select></label>
+      <label class="hud-field loc-t">${lb("Location", f.required)}${`<input class="g" type="text" maxlength="200" data-f="${esc(f.id)}" placeholder="${esc(pf ? f.placeholder || "Vespucci Blvd / Alta St" : "Legion Square, Vespucci Blvd")}" autocomplete="off">`}</label>
+      ${rest}<div class="loc-m"><span data-lm role="status"></span><button type="button" data-lt></button></div></div>`;
+  }
   function hudField(f) {
     if (f.type === "static") return `<div class="hud-field"><span class="hud-lbl">${esc(f.label)}</span><div class="hud-static">${esc(f.text || "")}</div></div>`;
     if (f.type === "select" && f.display === "tabs") return `<div class="hud-field hud-tabbed"><span class="hud-lbl">${esc(f.label)}${req(f)}</span>
@@ -400,6 +424,9 @@ window.Portal = (function () {
       case "fields":
       case "strip": {
         const fs = (b.fields || []).filter(f => !f.fixed); if (!fs.length) return "";   // "fixed": a permanent answer, in the report but not on the form
+        const lf = fs.find(f => locOf(f, form)), ld = lf && locOf(lf, form);
+        if (lf) { const rest = fs.filter(f => f !== lf && f.id !== ld.postal), one = rest.length === 1, before = one ? [] : rest;   // a lone neighbour shares the picker's row
+          return `<div class="hud-fields n${Math.max(1, Math.min(before.length, 4))}${b.type === "strip" ? " strip" : ""}">${before.map(hudField).join("")}${locHTML(lf, ld, b, one ? hudField(rest[0]) : "")}</div>`; }
         return `<div class="hud-fields n${Math.min(fs.length, 4)}${b.type === "strip" ? " strip" : ""}">${fs.map(hudField).join("")}</div>`;
       }
       case "text":
@@ -1267,8 +1294,54 @@ window.Portal = (function () {
         el.placeholder = m && !hit ? "Not on the roster, type it" : f.placeholder || "";
       });
     }
+    // ---- postal -> street pickers (locHTML) ----
+    const LV = {};   // the last answer each picker wrote or read, so a loaded report or draft is noticed
+    const locNo = b => { const m = /^\s*0*(\d{1,4})\s*$/.exec(b.querySelector("[data-lp]").value); return m ? +m[1] : 0; };
+    const locRow = no => (STREETS && STREETS.p[no - 1]) || null;
+    const locOwn = b => { const p = b.querySelector("[data-lp]"); return !p.dataset.f; };      // no postal box on this form: the postal goes in the answer
+    const optHTML = (list, v) => list.map(n => `<option${n === v ? " selected" : ""}>${esc(n)}</option>`).join("");
+    function locDraw(b, a, c, auto) {      // fill both lists for this postal, keeping the answers that still fit
+      const no = locNo(b), row = locRow(no), s1 = b.querySelector("[data-l1]"), s2 = b.querySelector("[data-l2]"), msg = b.querySelector("[data-lm]"), typed = b.classList.contains("typed"), raw = b.querySelector("[data-lp]").value.trim();
+      const here = row ? row.map(r => STREETS.n[r[0]]) : [];
+      if (auto && !a && here.length === 1) a = here[0];
+      const list = a && !here.includes(a) ? here.concat(a) : here;
+      s1.innerHTML = `<option value="">${!raw ? "Enter the postal first" : row ? "Choose the street" : "No streets for that postal"}</option>` + optHTML(list, a);
+      const r = row && a ? row.find(x => STREETS.n[x[0]] === a) : null, cross = r ? r.slice(1).map(i => STREETS.n[i]) : [], also = here.filter(n => n !== a && !cross.includes(n)), extra = c && c !== a && !cross.includes(c) && !also.includes(c) ? [c] : [];
+      if (c === a) c = "";
+      s2.innerHTML = `<option value="">${a ? "None" : ""}</option>` + (a ? (cross.length ? `<optgroup label="Crosses ${esc(a)}">${optHTML(cross, c)}</optgroup>` : "") + (also.length ? `<optgroup label="Also at this postal">${optHTML(also, c)}</optgroup>` : "") + optHTML(extra, c) : "");
+      s1.disabled = !list.length; s2.disabled = !a;
+      msg.textContent = typed ? "" : raw && !row && STREETS && STREETS.p.length ? "There's no postal " + raw + " on the city map. They go from 1 to " + STREETS.p.length + "." : "";
+      b.querySelector("[data-lt]").textContent = typed ? "Pick from the postal instead" : "Street not listed? Type it";
+      b.querySelector("[data-lt]").hidden = !!STREETS && !STREETS.p.length;
+    }
+    function locWrite(b) {
+      const id = b.dataset.loc, el = b.querySelector(".loc-t [data-f]"), a = b.querySelector("[data-l1]").value, c = b.querySelector("[data-l2]").value, no = locNo(b), st = [a, c].filter(Boolean).join(" / ");
+      el.value = LV[id] = locOwn(b) ? [no && locRow(no) ? "Postal " + String(no).padStart(3, "0") : "", st].filter(Boolean).join(", ") : st;
+      b.classList.remove("err");
+    }
+    function locSync() {      // read what's in the box (a draft, a filed report, the example) back into the pickers
+      qa("[data-loc]").forEach(b => {
+        const id = b.dataset.loc, el = b.querySelector(".loc-t [data-f]"), v = el.value.trim(), p = b.querySelector("[data-lp]"), mark = v + "|" + (locOwn(b) ? "" : p.value) + "|" + !!STREETS;
+        if (!STREETS) { loadStreets().then(() => { if (root.isConnected) refresh(); }); if (b.dataset.mark !== mark) { b.dataset.mark = mark; locDraw(b, "", ""); } return; }
+        if (b.dataset.mark === mark) return; b.dataset.mark = mark;
+        if (!STREETS.p.length) { b.classList.add("typed"); locDraw(b, "", ""); return; }
+        if (v === (LV[id] || "") && !b.classList.contains("typed")) { if (v || document.activeElement === p) return locDraw(b, b.querySelector("[data-l1]").value, b.querySelector("[data-l2]").value); if (locOwn(b)) p.value = ""; return locDraw(b, "", ""); }
+        if (b.classList.contains("typed") && document.activeElement === el) return;
+        LV[id] = v;
+        const m = /^Postal\s+0*(\d{1,4})\s*(?:,\s*(.*))?$/i.exec(v), txt = m && locOwn(b) ? m[2] || "" : v, bits = txt.split(/\s*(?:\/|&|\band\b)\s*/i).filter(Boolean), got = bits.map(streetFind);
+        if (m && locOwn(b)) p.value = m[1].padStart(3, "0"); else if (locOwn(b) && !v) p.value = "";
+        const ok = bits.length <= 2 && got.every(Boolean) && (!v || !locOwn(b) || !!m);
+        b.classList.toggle("typed", !ok); locDraw(b, ok ? got[0] || "" : "", ok ? got[1] || "" : "");
+      });
+    }
+    root.addEventListener("input", e => { const b = e.target.matches && e.target.matches("[data-lp]") && e.target.closest("[data-loc]"); if (!b || b.classList.contains("typed")) return;
+      const row = locRow(locNo(b)), a = b.querySelector("[data-l1]").value, keep = row && row.some(r => STREETS.n[r[0]] === a); locDraw(b, keep ? a : "", keep ? b.querySelector("[data-l2]").value : "", true); locWrite(b); }, true);
+    root.addEventListener("change", e => { const t = e.target, b = t.matches && t.matches("[data-l1],[data-l2]") && t.closest("[data-loc]"); if (!b) return;
+      locDraw(b, b.querySelector("[data-l1]").value, t.matches("[data-l1]") ? "" : b.querySelector("[data-l2]").value); locWrite(b); }, true);
+    root.addEventListener("click", e => { const t = e.target.closest && e.target.closest("[data-lt]"); if (!t) return; const b = t.closest("[data-loc]"), on = b.classList.toggle("typed"), el = b.querySelector(".loc-t [data-f]");
+      if (on) { locDraw(b, "", ""); el.focus(); } else { locDraw(b, "", ""); locWrite(b); b.querySelector("[data-lp]").focus(); refresh(); changed(); } });
     function refresh() {
-      autoCalls();
+      autoCalls(); locSync();
       applyWhen();
       drawTabs();
       renderOfc();
@@ -1505,6 +1578,10 @@ window.Portal = (function () {
         if (hid[f.id]) continue;
         const el = q(`[data-f="${CSS.escape(f.id)}"]`);
         const v = el ? el.value.trim() : "";
+        if (f.required && el && el.closest(".loc-t") && !el.closest(".typed") && (!v || !el.closest("[data-loc]").querySelector("[data-l1]").value)) {
+          const b = el.closest("[data-loc]"), p = b.querySelector("[data-lp]"), s = b.querySelector("[data-l1]"), at = locRow(locNo(b)) ? s : p;
+          b.classList.add("err"); b.scrollIntoView({ block: "center" }); at.focus({ preventScroll: true }); return at === s ? "Location: choose the primary street." : "Location: enter the postal, then choose the street.";
+        }
         if (f.required && !v && el && el.closest("[data-up]")) {
           if (picN(f.id)) continue;
           const b = el.closest("[data-up]"); b.classList.add("err"); b.scrollIntoView({ block: "center" }); b.querySelector(".up-drop").focus({ preventScroll: true }); return (f.label || f.id).replace(/[:(].*$/, "").trim() + ": add a picture or a link.";

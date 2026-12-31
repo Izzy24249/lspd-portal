@@ -1491,3 +1491,19 @@ html.sop-lock,html.sop-lock body{overflow:hidden}
 
 /* a box filled from the roster (division callsign) */
 .theme-hud input[data-auto][readonly]{cursor:default;font-weight:700;border-style:dashed}
+
+/* ---------- location: postal, primary street, cross street ---------- */
+.loc{grid-column:1/-1;display:grid;grid-template-columns:minmax(84px,.55fr) minmax(0,1.3fr) minmax(0,1.3fr);gap:8px 14px;align-items:end;min-width:0}
+.loc:has(>div.hud-field){grid-template-columns:minmax(84px,.55fr) minmax(0,1.2fr) minmax(0,1.2fr) minmax(0,1fr)}
+.loc label.hud-field{display:block;min-width:0}
+.loc select{width:100%}.loc select:disabled{opacity:.6}
+.loc label.loc-t{display:none}
+.loc.typed label.loc-s{display:none}.loc.typed label.loc-t{display:block;grid-column:span 2}
+.loc.own.typed label.loc-p{display:none}.loc.own.typed label.loc-t{grid-column:span 3}
+.loc.err [data-lp],.loc.err [data-l1]{outline:2px solid #ff6b5e;outline-offset:1px}
+.loc-m{grid-column:1/-1;display:flex;flex-wrap:wrap;gap:4px 14px;align-items:center;font-size:.84rem;min-height:24px}
+.loc-m [data-lm]{color:#ffb4aa;font-weight:600}.loc-m [data-lm]:empty{display:none}
+.loc-m button{background:none;border:0;padding:4px 0;color:inherit;opacity:.85;text-decoration:underline;text-underline-offset:3px;font:inherit;cursor:pointer}
+.loc-m button:hover,.loc-m button:focus-visible{opacity:1}
+@container (max-width:640px){.loc,.loc:has(>div.hud-field){grid-template-columns:minmax(0,1fr) minmax(0,1fr)}.loc .loc-p,.loc.own.typed label.loc-t{grid-column:1/-1}}
+@container (max-width:380px){.loc,.loc:has(>div.hud-field){grid-template-columns:minmax(0,1fr)}.loc.typed label.loc-t,.loc.own.typed label.loc-t{grid-column:auto}}
