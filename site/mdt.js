@@ -517,7 +517,7 @@
   function unitHTML() {
     if (!UNIT) return '<div class="boot">LOADING…</div>'; if (UNIT.error) return '<div class="empty">' + esc(UNIT.error) + "</div>";
     const U = UNIT;
-    let h = '<div class="h2"><div><h1>KUDOS &amp; AWARDS</h1><p>Thank someone for good work. Command hands out ribbons and Officer of the Month.</p></div><div style="display:flex;gap:8px;flex-wrap:wrap"><button class="btn" data-kudo>👏 GIVE KUDOS</button>' + (U.canAward ? '<button class="btn ghost" data-award>🎖️ AWARD</button>' : "") + "</div></div>";
+    let h = '<div class="h2"><div><h1>KUDOS &amp; AWARDS</h1><p>Thank someone for good work. Command hands out ribbons and Officer of the Month.</p></div><div style="display:flex;gap:8px;flex-wrap:wrap"><button class="btn" data-kudo>👏 GIVE KUDOS</button>' + (U.canAward ? '<button class="btn ghost" data-award>🎖️ AWARD</button>' : "") + (U.canManage ? '<button class="btn ghost" data-awbulk>🎖️ BULK AWARD</button>' : "") + "</div></div>";
     if (U.ootm) h += '<section class="ootm"><span>🏆</span><div><small>' + esc(U.ootm.title) + "</small><b>" + esc(U.ootm.to) + "</b>" + (U.ootm.note ? "<p>" + esc(U.ootm.note) + "</p>" : "") + "</div></section>";
     if (U.rack) {
       h += '<div class="sect"><span class="lbl">Your ribbons</span></div>' + (U.rack.mine.length ? '<div class="my-rack">' + rackHTML(U.rack.mine, 64) + '<ul class="rack-names">' + U.rack.mine.map(x => { const g = rbMap()[x.id]; return g ? "<li>" + esc(g.name) + (x.tier > 1 ? ' <em>' + ["", "", "oak leaf", "silver star", "gold star"][x.tier] + "</em>" : "") + "</li>" : ""; }).join("") + "</ul></div>" : '<p style="color:var(--mute)">No ribbons yet. The guide below shows how to earn each one.</p>');
@@ -921,6 +921,25 @@
       m.querySelector("#kGo").onclick = () => { const to = m.querySelector("#kTo").value, msg = m.querySelector("#kMsg").value.trim();
         if (!to) return toast("Pick an officer from the roster."); if (msg.length < 3) return toast("Say what they did.");
         m.hidden = true; quickUnit("unitKudos", { to: to, msg: msg }, "Kudos sent 👏"); }; return; }
+    if (e.target.closest("[data-awbulk]")) {
+      const awardable = ((UNIT.rack && UNIT.rack.guide) || []).filter(g => g.how === "award");
+      const queue = [];
+      const m = modal('<h3>🎖️ Bulk award</h3><p style="color:var(--mute);margin:-4px 0 12px;font-size:12.5px">Stage awards for the release, then post them all at once.</p>' +
+        '<div class="awb-row"><select id="bTo"><option value="">Officer…</option>' + peopleOpts() + '</select><select id="bRb"><option value="ootm">🏆 Officer of the Month</option>' + awardable.map(g => '<option value="' + esc(g.id) + '">' + esc(g.name) + "</option>").join("") + '</select></div>' +
+        '<div class="awb-row"><input id="bNote" maxlength="300" placeholder="Citation / note (optional for OOTM)"><button class="btn" id="bAdd" type="button">ADD</button></div>' +
+        '<div class="awb-list" id="bList"><div class="awb-empty">No awards staged yet.</div></div>' +
+        '<label class="aw-silent"><input type="checkbox" id="bSilent" checked> Silent — just record them (no DMs, no alerts, keep them off the Recent awards list)</label>' +
+        '<div class="md-act"><button class="btn ghost" data-close>Cancel</button><button class="btn" id="bGo">POST <span id="bN">0</span></button></div>');
+      const nameOf = i => (((UNIT.people || []).find(p => p.i === i) || {}).n || "").replace(/^.*\|\s*/, "") || i;
+      const rbName = id => id === "ootm" ? "🏆 Officer of the Month" : ((awardable.find(g => g.id === id) || {}).name || id);
+      const paint = () => { m.querySelector("#bN").textContent = queue.length;
+        m.querySelector("#bList").innerHTML = queue.length ? queue.map((q, i) => '<div class="awb-item"><div><b>' + esc(nameOf(q.to)) + "</b> — " + esc(rbName(q.ribbon)) + (q.note ? '<small>' + esc(q.note) + "</small>" : "") + '</div><button class="aw-rm" data-qx="' + i + '" type="button">✕</button></div>').join("") : '<div class="awb-empty">No awards staged yet.</div>'; };
+      m.querySelector("#bAdd").onclick = () => { const to = m.querySelector("#bTo").value, ribbon = m.querySelector("#bRb").value, note = m.querySelector("#bNote").value.trim();
+        if (!to) return toast("Pick an officer."); if (ribbon !== "ootm" && !note) return toast("Add a citation for a ribbon.");
+        queue.push({ to: to, type: ribbon === "ootm" ? "ootm" : "ribbon", ribbon: ribbon, note: note }); m.querySelector("#bNote").value = ""; m.querySelector("#bTo").value = ""; paint(); };
+      m.querySelector("#bList").onclick = ev => { const x = ev.target.closest("[data-qx]"); if (!x) return; queue.splice(+x.dataset.qx, 1); paint(); };
+      m.querySelector("#bGo").onclick = () => { if (!queue.length) return toast("Nothing staged yet."); const silent = m.querySelector("#bSilent").checked; m.hidden = true; blip(1500);
+        unit("unitAwardBulk", { items: queue, silent: silent }).then(r => { if (r && r.ok) { const n = r.added != null ? r.added : queue.length; toast(n + " award" + (n === 1 ? "" : "s") + " recorded" + (r.skipped && r.skipped.length ? " · " + r.skipped.length + " skipped" : "")); } }); }; return; }
     if (e.target.closest("[data-award]")) {
       const awardable = ((UNIT.rack && UNIT.rack.guide) || []).filter(g => g.how === "award");
       const m = modal('<h3>🎖️ Award</h3><div class="seg" id="aType"><button type="button" class="on" data-t="ribbon">RIBBON</button><button type="button" data-t="ootm">OFFICER OF THE MONTH</button></div>' +

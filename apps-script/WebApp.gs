@@ -21,7 +21,7 @@
  */
 
 // Bump when the website needs something new from this file. admin.html warns if this is behind.
-const BACKEND_VERSION = 226;
+const BACKEND_VERSION = 227;
 
 const PROPS_ = PropertiesService.getScriptProperties();
 const CONFIG_SHEET_ = "Portal Config";
@@ -3715,6 +3715,32 @@ function unitAct_(d) {
     try { CacheService.getScriptCache().remove("mdt_dept"); } catch (e) {}
     return d.quick ? { ok: true, silent: silent, award: { id: awId, at: Date.now(), type: type, title: title, emoji: type === "ootm" ? "🏆" : "rb:" + rb.id, rb: type === "ootm" ? "" : rb.id, toId: to.i, to: (to.cs ? to.cs + " | " : "") + to.n, by: m.name, note: clip_(str_(d.note), 300) } } : unitView_(acct);
   }
+  if (a === "unitAwardBulk") {          // admin/owner: record many awards in one shot (release backfill); silent by default
+    if (!atLeast_(m, "admin")) return { ok: false, error: "Only admins can bulk-award." };
+    const items = Array.isArray(d.items) ? d.items.slice(0, 250) : [];
+    if (!items.length) return { ok: false, error: "Add at least one award to the list." };
+    const silent = d.silent !== false;   // bulk defaults to silent (no DMs / alerts / feed spam)
+    const rows = [], newIds = [], toNotify = [], skipped = [];
+    items.forEach((it, idx) => {
+      const to = who(it.to); if (!to) { skipped.push("#" + (idx + 1) + ": unknown officer"); return; }
+      const type = it.type === "ootm" ? "ootm" : "ribbon", rb = type === "ribbon" ? RIBBONS_.find(x => x.id === str_(it.ribbon) && x.how === "award") : null;
+      if (type === "ribbon" && !rb) { skipped.push("#" + (idx + 1) + ": unknown ribbon"); return; }
+      const title = type === "ootm" ? "Officer of the Month · " + Utilities.formatDate(new Date(), Session.getScriptTimeZone(), "MMMM yyyy") : rb.name;
+      const id = Utilities.getUuid().slice(0, 8), note = clip_(str_(it.note), 300);
+      rows.push([id, new Date(), type, cellSafe_(title), type === "ootm" ? "🏆" : "rb:" + rb.id, "'" + to.i, cellSafe_((to.cs ? to.cs + " | " : "") + to.n), cellSafe_(m.name), cellSafe_(note)]);
+      newIds.push(id);
+      ribbonBump_(to.i, x => { if (type === "ootm") x.ootm = (x.ootm || 0) + 1; else (x.awards = x.awards || []).push({ rb: rb.id, at: Date.now(), by: m.name, note: note }); });
+      if (!silent) toNotify.push({ i: to.i, type: type, title: title, note: note });
+    });
+    if (!rows.length) return { ok: false, error: "Nothing to add. " + skipped.join("; ") };
+    withLock_(() => { const sh = tab_("Awards", AWARDS_); sh.getRange(sh.getLastRow() + 1, 1, rows.length, AWARDS_.length).setValues(rows); return { ok: true }; });
+    if (silent) { const H = awardsHide_(); newIds.forEach(id => H.ids.push(id)); awardsHideSave_(H); }
+    else toNotify.forEach(n => { dm_(n.i, (n.type === "ootm" ? "🏆 **You're LSPD Officer of the Month!**" : "🎖️ **You've been awarded the " + n.title + ".**") + " — " + m.name + (n.note ? "\n> " + n.note : "")); notify_(n.i, "award", (n.type === "ootm" ? "🏆 Officer of the Month" : "🎖️ " + n.title), (n.note ? n.note + " " : "") + "— " + m.name); });
+    try { CacheService.getScriptCache().remove("mdt_dept"); } catch (e) {}
+    ribbonStats_(true);
+    logAdmin_(acct.username, "bulk award", rows.length + " added" + (skipped.length ? ", " + skipped.length + " skipped" : "") + (silent ? " (silent)" : ""));
+    const v = unitView_(acct); v.added = rows.length; v.skipped = skipped; return v;
+  }
   if (a === "unitAwardRemove") {        // admin: delete an award row entirely (removes the ribbon it conferred too)
     if (!atLeast_(m, "admin")) return { ok: false, error: "Only admins can remove awards." };
     const awId = str_(d.id); if (!awId) return { ok: false, error: "Which award?" };
@@ -5508,7 +5534,7 @@ function handleAdmin_(d) {
   if (/^id(Board|Scan|Fix)$/.test(a)) return idHandle_(d);
   if (/^rq(Board|Check|Dms|Welcome|Accept|Deny)$/.test(a)) return rqHandle_(d);
   if (a === "builderLog") return builderLog_(d);
-  if (/^unit(View|Kudos|Award|AwardRemove|AwardsClear|Session|Join|SessionClose|CheckSave|CheckStart|CheckTake|CheckClose|CheckScores)$/.test(a) || a === "deptRoster" || a === "lbView" || a === "trainRec" || a === "signoffs" || a === "signOff") return unitAct_(d);
+  if (/^unit(View|Kudos|Award|AwardBulk|AwardRemove|AwardsClear|Session|Join|SessionClose|CheckSave|CheckStart|CheckTake|CheckClose|CheckScores)$/.test(a) || a === "deptRoster" || a === "lbView" || a === "trainRec" || a === "signoffs" || a === "signOff") return unitAct_(d);
   if (a === "notifList" || a === "notifMark") { const acct = officerSession_(d.session); if (!acct) return { ok: false, error: "AUTH" }; return a === "notifList" ? notifList_(acct) : notifMark_(d, acct); }
   if (a === "mdtBriefPost" || a === "mdtBriefAck") return mdtBrief_(d);
   if (a === "recordsSearch") return recordsSearch_(d);
