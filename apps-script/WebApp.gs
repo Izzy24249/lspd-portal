@@ -21,7 +21,7 @@
  */
 
 // Bump when the website needs something new from this file. admin.html warns if this is behind.
-const BACKEND_VERSION = 224;
+const BACKEND_VERSION = 225;
 
 const PROPS_ = PropertiesService.getScriptProperties();
 const CONFIG_SHEET_ = "Portal Config";
@@ -7696,10 +7696,15 @@ function rqBoard_() {
   });
   const open = q => q.st === "waiting" || q.st === "needscs", todo = items.filter(open).sort((a, b) => a.at - b.at);   // first come, first served
   // someone may have been given a callsign in their Discord nickname already ("L-841 | PO C.Naylani | LSPD"): offer that one first
-  todo.filter(q => !q.roster && !q.dup).slice(0, 12).forEach(q => { const g = rqApi_("get", "/guilds/" + RQ_GUILD_ + "/members/" + q.id); if (g.c === 200 && g.j) q.nickCs = callsignIn_(g.j.nick).toUpperCase(); else if (g.c === 404) q.left = true; });
+  todo.filter(q => !q.roster).slice(0, 24).forEach(q => { const g = rqApi_("get", "/guilds/" + RQ_GUILD_ + "/members/" + q.id); if (g.c === 200 && g.j) { q.nick = clip_(str_(g.j.nick), 40); q.nickCs = callsignIn_(g.j.nick).toUpperCase(); if (Array.isArray(g.j.roles)) q.inLspd = g.j.roles.indexOf(RQ_ROLES_.find(x => x.name === "LSPD").id) !== -1; } else if (g.c === 404) q.left = true; });
   todo.forEach(q => { q.found = rqLookup_(q.id, q.suggest, past, dept); });
+  // accepted in Discord and not on a roster means one of two things: never added yet, or added once and gone since (terminated, transferred, left)
+  todo.filter(q => q.st === "needscs").forEach(q => { const why = [], day = t => Utilities.formatDate(new Date(t), Session.getScriptTimeZone(), "MMM d, yyyy");
+    q.found.filter(x => x.sure && (x.kind === "black" || (x.kind === "term" && (x.when || 0) >= q.at - 864e5))).forEach(x => why.push((x.kind === "black" ? "Blacklisted" : "Terminated") + (x.when ? " " + day(x.when) : "") + " (" + x.tab + " row " + x.row + ")"));
+    if (q.left) why.push("Not in the LSPD Discord any more"); else if (q.inLspd === false) why.push("Doesn't have the LSPD role any more" + (q.nick ? ", nickname is now " + q.nick : ""));
+    if (why.length) { q.st = "left"; q.why = why; } });
   const bot = rqApi_("get", "/users/@me");
-  return { ok: true, v: BACKEND_VERSION, error: err, discordError: derr, dms: dmOn_(), items: todo.concat(items.filter(q => !open(q)).slice(0, 40)), open: spots.rows.filter(x => x.open).map(x => x.cs), spots: spots.rows.length,
+  return { ok: true, v: BACKEND_VERSION, error: err, discordError: derr, dms: dmOn_(), items: todo.filter(open).concat(items.filter(q => !open(q)).slice(0, 40)), open: spots.rows.filter(x => x.open).map(x => x.cs), spots: spots.rows.length,
     tabs: past.map(p => ({ name: p.tab, kind: p.kind })), tabsError: pastErr, sameBot: bot.c === 200 && poster ? str_(bot.j.id) === poster : null, bot: bot.c === 200 ? str_(bot.j.global_name || bot.j.username) : "", roles: RQ_ROLES_.map(x => x.name),
     channel: "https://discord.com/channels/" + RQ_GUILD_ + "/" + RQ_CHANNEL_, at: now };
 }

@@ -5,12 +5,12 @@
   "use strict";
   let B = null, LOADING = false, SHOW = "open", Q = "", ED = {}, BUSY = {}, PUN = {}, CHK = false;
   const M = () => window.MDT, esc = s => M().esc(s);
-  const REASONS = ["Not SOP Certified", "Not in the LSPD Discord", "Name isn't in the right format", "Duplicate request", "Application not approved"];
+  const REASONS = ["Name isn't in the right format - Please provide the first and last name of your in-game character", "Not in the LSPD Discord", "Duplicate request", "Application not approved"];
   const ago = t => { if (!t) return ""; const m = Math.round((Date.now() - t) / 60000); return m < 1 ? "just now" : m < 60 ? m + " min ago" : m < 1440 ? Math.round(m / 60) + " h ago" : Math.round(m / 1440) + " d ago"; };
   async function call(action, extra) {
     const r = await Portal.post(Object.assign({ action: action, session: M().session }, extra || {})).catch(() => null);
     if (!r) return { ok: false, error: "Couldn't reach the server." };
-    if (r.error === "AUTH") r.error = r.message ? "This page needs WebApp.gs version 224. Paste the new version into Apps Script and deploy it." : "Your MDT session expired. Sign on again.";
+    if (r.error === "AUTH") r.error = r.message ? "This page needs WebApp.gs version 225. Paste the new version into Apps Script and deploy it." : "Your MDT session expired. Sign on again.";
     return r;
   }
   function load() { if (LOADING) return; LOADING = true; call("rqBoard").then(r => { LOADING = false; if (r.ok || !B || !B.ok) B = r; else M().toast(r.error); redraw(); checks(); }); }
@@ -53,6 +53,7 @@
     return out;
   }
   function chip(q) {
+    if (q.st === "left") return '<span class="pbx-chip">LEFT LSPD</span>';
     return q.re ? '<span class="pbx-chip warn">DENIED EARLIER · REOPENED</span>' : q.st === "waiting" ? '<span class="pbx-chip warn">WAITING</span>' : q.st === "needscs" ? '<span class="pbx-chip info">ACCEPTED IN DISCORD · NEEDS A CALLSIGN</span>'
       : q.st === "accepted" ? '<span class="pbx-chip ok">✓ ACCEPTED' + (q.cs ? " · " + esc(q.cs) : "") + "</span>" : '<span class="pbx-chip no">✕ DENIED</span>';
   }
@@ -80,6 +81,7 @@
   function card(q, P) {
     const e = ed(q), busy = BUSY[q.msg], open = isOpen(q), cs = P[q.msg] || "", k = ' data-rqm="' + esc(q.msg) + '"' + (busy ? " disabled" : "");
     let h = '<article class="rq-c st-' + q.st + '"><div class="rq-top"><div><b class="rq-nm">' + esc(q.name || "No name given") + "</b><small>Discord ID " + esc(q.id) + " · " + "requested " + ago(q.at) + '</small></div><div class="rq-chips">' + chip(q) + (q.dup && open ? '<span class="pbx-chip no">OLDER DUPLICATE</span>' : "") + "</div></div>";
+    if (q.st === "left") return h + '<ul class="rq-ul">' + (q.why || []).map(x => "<li>" + esc(x) + "</li>").join("") + '</ul><div class="rq-foot"><small>Accepted in Discord' + (q.by ? " by " + esc(q.by) : "") + (q.nickCs ? " · nickname still shows " + esc(q.nickCs) : "") + '. No callsign needed unless they come back.</small><button class="pbx-btn ghost" data-rqback' + k + ">GIVE A CALLSIGN</button></div></article>";
     if (!open) {
       h += '<div class="rq-foot"><small>' + (q.st === "accepted" ? "Accepted" : "Denied") + (q.by ? " by " + esc(q.by) : "") + (q.doneAt ? " · " + ago(q.doneAt) : "") + (q.reason ? " · " + esc(q.reason) : "") + (q.roster ? " · now " + esc(q.roster.cs + " " + q.roster.name) : "") + "</small>" +
         (q.st === "denied" && !q.dup ? '<button class="pbx-btn ghost" data-rqreopen' + k + ">APPROVE INSTEAD</button>" : "") + (q.st === "accepted" && Date.now() - q.at < 30 * 864e5 ? '<button class="pbx-btn ghost" data-rqdm' + k + ">SEE THE BOT'S DM</button>" + (q.roster && q.roster.tab === "Onboarding" ? '<button class="pbx-btn ghost" data-rqwel' + k + ">" + (busy ? "SENDING…" : "SEND WELCOME DM") + "</button>" : "") : "") + "</div>";
@@ -108,13 +110,13 @@
     if (!B.ok) return h + '<div class="empty">' + esc(B.error || "Couldn't load.") + "</div></div>";
     const wait = B.items.filter(q => q.st === "waiting"), need = B.items.filter(q => q.st === "needscs" && !q.re && !shut(q));
     h += '<div class="pbx-stats ob-stats"><div class="list"><b>' + wait.length + "</b><small>Waiting</small></div><div><b>" + need.length + "</b><small>Need a callsign</small></div><div" + (B.open.length ? ' class="ready"' : ' class="nl"') + "><b>" + B.open.length + "</b><small>Open callsigns</small></div><div><b>" + (B.open[0] ? esc(B.open[0]) : "—") + "</b><small>Next open</small></div></div>";
-    if ((B.v || 0) < 224) h += '<div class="cd-warn">The backend is on an older version, so Deny on accepted requests, termination dates and the bot\'s DMs won\'t work yet. Paste WebApp.gs version 224 into Apps Script and deploy it as a new version.</div>';
+    if ((B.v || 0) < 225) h += '<div class="cd-warn">The backend is on an older version, so some of this page (like people who left LSPD, termination dates or the bot\'s DMs) may not work yet. Paste WebApp.gs version 225 into Apps Script and deploy it as a new version.</div>';
     if (B.sameBot === false) h += '<div class="cd-warn">The requests are posted by a different bot than the MDT\'s (' + esc(B.bot) + "). The MDT can't edit those posts, so its answer goes under them and their buttons keep working in Discord.</div>";
     if (B.discordError) h += '<div class="pbx-alert">Couldn\'t read the request channel: ' + esc(B.discordError) + "</div>";
     if (B.error) h += '<div class="pbx-alert">' + esc(B.error) + "</div>";
     if (!B.open.length && !B.error) h += '<div class="pbx-alert">Every onboarding callsign is taken. Free one up on Onboarding removals first.</div>';
     const q0 = Q.trim().toLowerCase(), L = B.items.filter(q => (SHOW === "open" ? isOpen(q) : !isOpen(q) && q.st === SHOW) && (!q0 || (q.name + " " + q.id + " " + (q.cs || "") + " " + (q.roster ? q.roster.cs + " " + q.roster.name : "")).toLowerCase().indexOf(q0) !== -1));
-    h += '<div class="rq-bar"><div class="seg">' + [["open", "TO DO"], ["accepted", "ACCEPTED"], ["denied", "DENIED"]].map(x => '<button data-rqshow="' + x[0] + '" class="' + (SHOW === x[0] ? "on" : "") + '">' + x[1] + "</button>").join("") + '</div><input type="search" id="rqQ" placeholder="Search name, callsign or Discord ID" value="' + esc(Q) + '" autocomplete="off"></div>';
+    h += '<div class="rq-bar"><div class="seg">' + [["open", "TO DO"], ["accepted", "ACCEPTED"], ["denied", "DENIED"], ["left", "LEFT LSPD"]].map(x => '<button data-rqshow="' + x[0] + '" class="' + (SHOW === x[0] ? "on" : "") + '">' + x[1] + "</button>").join("") + '</div><input type="search" id="rqQ" placeholder="Search name, callsign or Discord ID" value="' + esc(Q) + '" autocomplete="off"></div>';
     const P = picks();
     return h + (L.length ? '<div class="rq-list">' + L.map(q => card(q, P)).join("") + "</div>" : '<div class="empty">' + (q0 ? "Nothing matches your search." : B.discordError ? "No requests to show." : SHOW === "open" ? "No requests waiting. New ones show up here after a refresh." : "None yet.") + "</div>") + "</div>";
   }
@@ -164,6 +166,7 @@
     if ((b = t.closest("[data-rqshow]"))) { SHOW = b.dataset.rqshow; redraw(); return; }
     if ((b = t.closest("[data-rqok]"))) { approve(get(b)); return; }
     if ((b = t.closest("[data-rqdm]"))) { seeDm(get(b)); return; }
+    if ((b = t.closest("[data-rqback]"))) { const q = get(b); q.st = "needscs"; SHOW = "open"; redraw(); checks(); return; }
     if ((b = t.closest("[data-rqforce]"))) { ed(get(b)).force = true; redraw(); return; }
     if ((b = t.closest("[data-rqwel]"))) { welcome(get(b)); return; }
     if ((b = t.closest("[data-rqcmd]"))) { const q = get(b); navigator.clipboard.writeText("/punishment record member:" + q.id).then(() => M().toast("Copied. Paste it in Discord to run it.")); return; }
