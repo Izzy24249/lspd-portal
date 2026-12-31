@@ -2879,20 +2879,16 @@ window.PORTAL_TEMPLATES = [
      },
      {
       "id": "teuBadge",
-      "label": "Badge #",
+      "label": "TEU Badge #",
       "type": "text",
-      "placeholder": "L-108"
+      "placeholder": "1T-03",
+      "autoCall": "teuOfficer"
      },
      {
       "id": "teuDept",
       "label": "Dept",
-      "type": "select",
-      "options": [
-       "LSPD",
-       "BCSO",
-       "SAHP"
-      ],
-      "default": "LSPD"
+      "type": "text",
+      "fixed": "LSPD"
      }
     ]
    },
@@ -9924,7 +9920,7 @@ window.PORTAL_TEMPLATES = [
    "values": {
     "teuType": "Traffic Stop Report",
     "teuRank": "TEU Officer",
-    "teuBadge": "L-108",
+    "teuBadge": "1T-03",
     "teuDept": "LSPD",
     "teuTime": "14:30",
     "teuLoc": "Strawberry Avenue & Davis",

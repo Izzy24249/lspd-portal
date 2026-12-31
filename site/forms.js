@@ -399,7 +399,7 @@ window.Portal = (function () {
       }
       case "fields":
       case "strip": {
-        const fs = b.fields || [];
+        const fs = (b.fields || []).filter(f => !f.fixed); if (!fs.length) return "";   // "fixed": a permanent answer, in the report but not on the form
         return `<div class="hud-fields n${Math.min(fs.length, 4)}${b.type === "strip" ? " strip" : ""}">${fs.map(hudField).join("")}</div>`;
       }
       case "text":
@@ -1255,7 +1255,20 @@ window.Portal = (function () {
     }
     function applyWhen() { blocks.forEach((b, i) => { if (!b.when) return; const el = root.querySelector(`[data-b="${i}"]`); if (el) el.style.display = blockOn(b) ? "" : "none"; }); }
     const hiddenIds = () => { const ids = {}; blocks.forEach(b => { if (blockOn(b)) return; (b.fields || []).forEach(f => ids[f.id] = 1); if (b.id) ids[b.id] = 1; }); return ids; };
+    // "autoCall": "<officer box>" on a text box: that officer's division callsign, matched by Discord ID on the division roster.
+    // Locked while there's a match; anyone who isn't on that roster can type one.
+    function autoCalls() {
+      const list = ROSTERS["calls:" + form.id] || []; if (!list.length) return;
+      fieldDefs.forEach(f => {
+        if (!f.autoCall) return; const el = q(`[data-f="${CSS.escape(f.id)}"]`), of = q(`[data-f="${CSS.escape(f.autoCall)}"]`); if (!el || !of) return;
+        const m = /\((\d{15,21})\)/.exec(of.value || ""), hit = m && list.find(p => p.id === m[1]);
+        if (hit) { el.value = hit.cs; el.dataset.auto = "1"; } else if (el.dataset.auto) { el.value = ""; delete el.dataset.auto; }
+        el.readOnly = !!hit; el.title = hit ? "From the division roster" : "";
+        el.placeholder = m && !hit ? "Not on the roster, type it" : f.placeholder || "";
+      });
+    }
     function refresh() {
+      autoCalls();
       applyWhen();
       drawTabs();
       renderOfc();
@@ -1442,7 +1455,7 @@ window.Portal = (function () {
 
     function collect() {
       const values = {}, checklists = {}, reps = {};
-      fieldDefs.forEach(f => { const el = q(`[data-f="${CSS.escape(f.id)}"]`); values[f.id] = el ? el.value.trim() || picMark(picN(f.id)) : ""; });
+      fieldDefs.forEach(f => { const el = q(`[data-f="${CSS.escape(f.id)}"]`); values[f.id] = f.fixed ? String(f.fixed) : el ? el.value.trim() || picMark(picN(f.id)) : ""; });
       blocks.filter(b => b.type === "checklist").forEach(b => {
         checklists[b.id] = {};
         qa(`[data-chk="${CSS.escape(b.id)}"]`).forEach(x => checklists[b.id][x.dataset.topic] = x.checked);
@@ -1666,7 +1679,7 @@ window.Portal = (function () {
       blocks.filter(b => b.columns && !hid[b.id]).forEach(b => { n++; if (qa(`tr.dyn[data-rep="${CSS.escape(b.id)}"]`).some(tr => [...tr.querySelectorAll("input[data-k],select[data-k]")].some(x => x.type !== "hidden" && String(x.value || "").trim()))) ok++; });
       return n ? Math.round(ok / n * 100) : 0;
     }
-    return { collect, pictures, validate, clear, toText, reportHTML: sign => form.textStyle === "standard" ? reportHTML(sign) : "", signer: () => signer(collect()), restoreDraft, fillMe, completeness, saveDraft: () => { clearTimeout(timer); saveDraft(); },
+    return { collect, rosterReady: () => { fillMe(); refresh(); }, pictures, validate, clear, toText, reportHTML: sign => form.textStyle === "standard" ? reportHTML(sign) : "", signer: () => signer(collect()), restoreDraft, fillMe, completeness, saveDraft: () => { clearTimeout(timer); saveDraft(); },
       load: d => { load(d || {}); READY = true; refresh(); },
       setValue: (id, v) => { const el = q(`[data-f="${CSS.escape(id)}"]`); if (el && el.value !== v) { el.value = v; el.classList.remove("err"); refresh(); } },
       rosterFor: id => { const f = fieldDefs.find(x => x.id === id); return f ? rosterItems(f.rosterDivisions, f) : []; },

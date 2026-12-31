@@ -21,7 +21,7 @@
  */
 
 // Bump when the website needs something new from this file. admin.html warns if this is behind.
-const BACKEND_VERSION = 214;
+const BACKEND_VERSION = 215;
 
 const PROPS_ = PropertiesService.getScriptProperties();
 const CONFIG_SHEET_ = "Portal Config";
@@ -394,7 +394,17 @@ function rostersFor_(forms, opts) {
       if (r) out[id] = r.people; else if (opts.missing) opts.missing.push(id);
     } catch (e) { out[id] = []; }
   });
+  // forms with a badge box that fills itself ("autoCall"): the division callsigns by Discord ID, under "calls:<form id>"
+  forms.forEach(f => { if (!allFields_(f).some(x => x.autoCall)) return;
+    try { const c = unitCalls_(f.id, opts); if (c) out["calls:" + f.id] = c; else if (opts.missing) opts.missing.push("calls:" + f.id); } catch (e) {} });
   return out;
+}
+// [{ id: Discord ID, cs: "1T-03" | "H-04" }] from the roster tab of the division this form belongs to. null = not cached yet (cacheOnly)
+function unitCalls_(formId, opts) {
+  opts = opts || {};
+  const dv = (((getConfig_().settings || {}).divisions) || []).find(d => d.rosterTabId != null && (d.forms || []).some(x => x.id === formId)); if (!dv) return [];
+  const UC = divUnitCol_(dv), t = getRosterTab_(dv.rosterTabId, !!opts.fresh, [UC, dv.positionCol].filter(Boolean), !!opts.cacheOnly, false); if (!t) return null;
+  return (t.people || []).filter(p => p.id).map(p => ({ id: p.id, cs: ((UC ? str_((p.more || {})[UC]) : "") || rosterName_(p.name).unit || "").toUpperCase() })).filter(x => /\d/.test(x.cs) && x.cs.length <= 12);
 }
 // Runs every 10 minutes (time trigger) so the website and admin never wait on reading the roster sheet.
 // Every 10 minutes (and after roster edits): load the rosters and pages officers need, so nobody waits on the sheet.
@@ -822,6 +832,12 @@ function handleSubmit_(d) {
 
   // ---- validate against the server's copy of the form (never trust the page) ----
   const fields = allFields_(form);
+  fields.forEach(f => {
+    if (f.fixed) values[f.id] = str_(f.fixed);                                    // a permanent answer (Dept: LSPD)
+    if (f.autoCall) { try {                                                       // the badge follows the officer's Discord ID on the division roster
+      const m = /\((\d{15,21})\)/.exec(str_(values[f.autoCall])), hit = m && (unitCalls_(form.id) || []).find(x => x.id === m[1]); if (hit) values[f.id] = hit.cs;
+    } catch (e) {} }
+  });
   const PX = picPrep_(fields, values, d, !!EDIT); if (PX.error) return { ok: false, error: PX.error };
   for (const f of fields) {
     const v = str_(values[f.id]);

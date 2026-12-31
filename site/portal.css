@@ -1488,3 +1488,6 @@ html.sop-lock,html.sop-lock body{overflow:hidden}
 .up-msg{font-size:.86rem;font-weight:600}
 /* phones and tablets: no clipboard shortcut or dragging, so just the button */
 @media (hover:none) and (pointer:coarse){.up-drop,.up-row [data-uppaste]{display:none}.up.err{outline:2px solid #ff6b5e;outline-offset:6px;border-radius:8px}}
+
+/* a box filled from the roster (division callsign) */
+.theme-hud input[data-auto][readonly]{cursor:default;font-weight:700;border-style:dashed}
