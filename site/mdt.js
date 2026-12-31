@@ -112,9 +112,10 @@
 
   // ---------- router ----------
   const VIEWS = ["home", "fleet", "uniforms", "records", "reference", "unit", "training", "reports", "sop", "promotions", "tracker", "board", "onbremove", "cadets", "mycerts", "idcheck", "rosterreq", "roster", "ftolb", "trainrec", "signoff", "builder", "sendcid", "citymap"];
-  const TITLES = { home: ["TERMINAL", "Dashboard"], sendcid: ["REPORTS", "Send to CID"], citymap: ["TERMINAL", "City map"], fleet: ["DEPARTMENT", "Fleet"], uniforms: ["DEPARTMENT", "Uniforms"], records: ["TERMINAL", "Records & BOLOs"], reference: ["TERMINAL", "Penal code"], unit: ["DEPARTMENT", "Kudos & awards"], training: ["DEPARTMENT", "Training"], reports: ["REPORTS", "File a report"], sop: ["DEPARTMENT", "Standard Operating Procedures"], promotions: ["DEPARTMENT", "Promotions"], tracker: ["DEPARTMENT", "Promotion tracker"], board: ["COMMAND", "Promotion board"], onbremove: ["COMMAND", "Onboarding removals"], cadets: ["OWNER", "Cadet roster check"], mycerts: ["TERMINAL", "My certifications"], idcheck: ["OWNER", "Discord ID check"], rosterreq: ["OWNER", "Callsign requests"], roster: ["DEPARTMENT", "Department roster"], ftolb: ["DEPARTMENT", "FTO leaderboards"], trainrec: ["DEPARTMENT", "Training records"], signoff: ["DEPARTMENT", "FTO sign-offs"], builder: ["REPORTS", "Report builder"] };
+  const TITLES = { home: ["TERMINAL", "Dashboard"], sendcid: ["REPORTS", "Send to CID"], citymap: ["TERMINAL", "City map"], masterfile: ["TERMINAL", "Master file"], fleet: ["DEPARTMENT", "Fleet"], uniforms: ["DEPARTMENT", "Uniforms"], records: ["TERMINAL", "Records & BOLOs"], reference: ["TERMINAL", "Penal code"], unit: ["DEPARTMENT", "Kudos & awards"], training: ["DEPARTMENT", "Training"], reports: ["REPORTS", "File a report"], sop: ["DEPARTMENT", "Standard Operating Procedures"], promotions: ["DEPARTMENT", "Promotions"], tracker: ["DEPARTMENT", "Promotion tracker"], board: ["COMMAND", "Promotion board"], onbremove: ["COMMAND", "Onboarding removals"], cadets: ["OWNER", "Cadet roster check"], mycerts: ["TERMINAL", "My certifications"], idcheck: ["OWNER", "Discord ID check"], rosterreq: ["OWNER", "Callsign requests"], roster: ["DEPARTMENT", "Department roster"], ftolb: ["DEPARTMENT", "FTO leaderboards"], trainrec: ["DEPARTMENT", "Training records"], signoff: ["DEPARTMENT", "FTO sign-offs"], builder: ["REPORTS", "Report builder"] };
   const CIDV = /^mydiv:[\w-]+:cases$/;   // My Division → CID → Investigations
-  const okView = v => VIEWS.indexOf(v) >= 0 || /^form:[\w-]+$/.test(v) || /^frame:[\w.-]+\.html$/.test(v) || /^mydiv:[\w-]+:(stats|record|certs|roster|vehicles|uniforms)$/.test(v) || CIDV.test(v);
+  const MFV = /^masterfile(:(people|files)\/[\w-]+)?$/;   // person, vehicle and weapon records; can open straight to one
+  const okView = v => VIEWS.indexOf(v) >= 0 || MFV.test(v) || /^form:[\w-]+$/.test(v) || /^frame:[\w.-]+\.html$/.test(v) || /^mydiv:[\w-]+:(stats|record|certs|roster|vehicles|uniforms)$/.test(v) || CIDV.test(v);
   function go(v) { if (v === "tracker" && TRACK && TRACK.ok && Date.now() - (TRACK._t || 0) > 30000) loadTrack();   // fresh numbers each time it's opened
     VIEW = okView(v) ? v : "home"; if (decodeURIComponent(location.hash.slice(1)) !== VIEW) history.replaceState(null, "", "#" + VIEW); side.classList.remove("open"); draw(); window.scrollTo(0, 0); blip(); }
   document.addEventListener("click", e => { const a = e.target.closest("[data-go]"); if (a) { e.preventDefault(); go(a.getAttribute("data-go")); } });
@@ -141,12 +142,12 @@
       '<div class="fv-frame"><div class="fv-load boot"><i></i>' + (loading || (full ? "LOADING SOP…" : "LOADING REPORT…")) + '</div><iframe src="' + esc(src) + '" title="' + esc(title) + '" allow="clipboard-read; clipboard-write; fullscreen; storage-access" onload="this.previousElementSibling.style.opacity=0"></iframe></div></div>';
   }
   function draw() {
-    const navKey = VIEW.indexOf("form:") === 0 ? "reports" : VIEW;
+    const navKey = VIEW.indexOf("form:") === 0 ? "reports" : MFV.test(VIEW) ? "masterfile" : VIEW;
     document.querySelectorAll("[data-go]").forEach(a => a.classList.toggle("on", a.getAttribute("data-go") === navKey));
     document.querySelectorAll("[data-frame]").forEach(a => a.classList.toggle("on", "frame:" + a.getAttribute("data-frame") === VIEW));
     drawStrip();
-    const m = $("main"), framed = /^(form|frame):/.test(VIEW) || VIEW === "sop" || VIEW === "builder" || VIEW === "sendcid" || VIEW === "citymap" || CIDV.test(VIEW);
-    let t = TITLES[VIEW] || ["TERMINAL", "Dashboard"];
+    const m = $("main"), framed = /^(form|frame):/.test(VIEW) || VIEW === "sop" || VIEW === "builder" || VIEW === "sendcid" || VIEW === "citymap" || MFV.test(VIEW) || CIDV.test(VIEW);
+    let t = TITLES[MFV.test(VIEW) ? "masterfile" : VIEW] || ["TERMINAL", "Dashboard"];
     if (VIEW.indexOf("form:") === 0) { const f = myForms().find(x => x.id === VIEW.slice(5)); t = ["REPORTS", f ? f.title : "Report"]; }
     if (VIEW.indexOf("mydiv:") === 0 && window.MDTMyDiv) t = MDTMyDiv.title(VIEW);
     if (VIEW.indexOf("frame:") === 0) { const a = document.querySelector('[data-frame="' + VIEW.slice(6) + '"]'); t = [VIEW === "frame:division.html" ? "COMMAND" : "TERMINAL", a ? a.getAttribute("data-title") : "Page"]; }
@@ -170,7 +171,7 @@
         m.innerHTML = frameHTML(f.cid ? "cid.html?embed=1" : "forms.html?embed=1#" + f.id, f.icon, f.title, f.division ? f.division + " report" : (f.desc || "Filed straight to Discord and Division Command"));
         if (f.cid) { const bar = m.querySelector(".fv-bar"); if (bar) bar.remove(); }   // the case builder has its own header
       } else if (VIEW === "builder") m.innerHTML = frameHTML(BUILDER_URL, "🚓", "LSPD Report Builder", "Warnings, citations, summons, arrests and incidents", BUILDER_URL, "LOADING REPORT BUILDER…");
-      else if (VIEW === "sendcid" || VIEW === "citymap" || CIDV.test(VIEW)) { m.innerHTML = frameHTML(VIEW === "sendcid" ? "cid-app.html?embed=send" : VIEW === "citymap" ? "cid-app.html?embed=map" : "cid-app.html?embed=1", "🔎", "CID investigations", "Cases, patrol reports, profiles, vehicles and weapons", "cid-app.html", "LOADING CID…"); const bar = m.querySelector(".fv-bar"); if (bar) bar.remove(); }   // it has its own tabs
+      else if (VIEW === "sendcid" || VIEW === "citymap" || MFV.test(VIEW) || CIDV.test(VIEW)) { m.innerHTML = frameHTML(MFV.test(VIEW) ? "cid-app.html?embed=records#" + (VIEW.slice(11) || "people") : VIEW === "sendcid" ? "cid-app.html?embed=send" : VIEW === "citymap" ? "cid-app.html?embed=map" : "cid-app.html?embed=1", "🔎", "CID investigations", "Cases, patrol reports, profiles, vehicles and weapons", "cid-app.html", "LOADING CID…"); const bar = m.querySelector(".fv-bar"); if (bar) bar.remove(); }   // it has its own tabs
       else if (VIEW === "sop") m.innerHTML = frameHTML(sopEmbed(sopUrl()), "📘", "LSPD SOP", "Policy, radio, pursuits, use of force", sopUrl());
       else if (VIEW === "frame:division.html") {
         const dv = ((DATA && DATA.profile) || LS.json("lspd_prof") || {}).divisions || [];
@@ -356,9 +357,22 @@
       (B.canNotice ? '<button class="btn" data-new-notice>+ POST BOLO / NOTICE</button>' : "") + "</div>";
     if (B.canRecords === false) h += '<div class="empty">Records lookup opens up once you\'re certified (Officer level). Active BOLOs are below.</div>';
     else h += '<form class="recf" id="recForm"><div class="seg"><button type="button" data-rk="person" class="' + (REC_KIND === "person" ? "on" : "") + '">PERSON</button><button type="button" data-rk="vehicle" class="' + (REC_KIND === "vehicle" ? "on" : "") + '">VEHICLE</button><button type="button" data-rk="any" class="' + (REC_KIND === "any" ? "on" : "") + '">ANYTHING</button></div>' +
-      '<input id="recQ" autocomplete="off" placeholder="' + (REC_KIND === "vehicle" ? "Plate, model or color…" : REC_KIND === "person" ? "Name or Discord ID…" : "Any word in a report…") + '" value="' + esc(REC ? REC.q : "") + '"><button class="btn" type="submit">' + (REC_BUSY ? "SEARCHING…" : "RUN") + "</button></form>" + recResults();
-    h += '<div class="sect"><span class="lbl">Active BOLOs &amp; notices · ' + NB.length + '</span></div>' + (NB.length ? '<div class="cards">' + NB.map(n => boloCard(n, B.canNotice)).join("") + "</div>" : '<div class="empty">No active BOLOs.</div>');
+      '<input id="recQ" autocomplete="off" placeholder="' + (REC_KIND === "vehicle" ? "Plate, model or color…" : REC_KIND === "person" ? "Name or Discord ID…" : "Any word in a report…") + '" value="' + esc(REC ? REC.q : "") + '"><button class="btn" type="submit">' + (REC_BUSY ? "SEARCHING…" : "RUN") + "</button></form>" + masterHTML() + recResults();
+    h += '<div class="sect"><span class="lbl">Active BOLOs &amp; notices · ' + NB.length + '</span></div>' + (NB.length ? '<div class="cards">' + NB.map(n => boloCard(n, B.canNotice)).join("") + "</div>" : '<div class="empty">No active BOLOs.</div>') + fileBolos();
     return h;
+  }
+  // ---------- master file (person, vehicle and weapon records from /api/cid) ----------
+  let MASTER = null, MFB = null, MFBT = 0;
+  async function cidPost(action, body) { let s = ""; try { s = localStorage.getItem("lspd_sess") || ""; } catch (e) {} if (!window.LSPD_CID || s !== SESSION) return null; return fetch("/api/cid", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(Object.assign({}, body, { action: action, session: s })) }).then(r => r.json()).then(r => r.ok ? r : null).catch(() => null); }
+  const mfTags = f => { try { return JSON.parse(f).map(x => "<i>" + esc(x) + "</i>").join(""); } catch (e) { return ""; } };
+  function masterHTML() {
+    if (!MASTER || !REC || MASTER.q !== REC.q) return ""; const P = MASTER.people, F = MASTER.files;
+    return '<div class="mf"><div class="mf-h"><b>Master file</b><span>' + (P.length + F.length ? P.length + F.length + " on record" : "No record") + "</span></div>" + (P.length + F.length ? P.map(p => '<button data-go="masterfile:people/' + esc(p.id) + '"' + (p.wanted ? ' class="hot"' : "") + "><em>" + esc(p.rec || "New") + "</em><b>" + esc(p.name) + "</b><span>" + esc([p.aka && "aka " + p.aka, p.dob && "born " + p.dob, p.gang].filter(Boolean).join(", ") || "No details yet") + "</span>" + (p.wanted ? "<i>Wanted</i>" : "") + mfTags(p.flags) + "<small>" + p.arrests + (p.arrests === 1 ? " arrest" : " arrests") + "</small></button>").join("") +
+      F.map(f => '<button data-go="masterfile:files/' + esc(f.id) + '"><em>' + esc(f.rec || "New") + "</em><b>" + esc(f.tag) + "</b><span>" + esc(f.name + (f.owner ? ", " + f.owner : "")) + "</span>" + mfTags(f.flags) + "<small>" + esc(f.kind) + "</small></button>").join("") : '<p>Nobody has started a record for "' + esc(MASTER.q) + '".' + (REC_KIND === "person" ? ' <button class="btn ghost" data-mfnew>START A RECORD</button>' : "") + "</p>") + "</div>";
+  }
+  function fileBolos() {
+    if (window.LSPD_CID && Date.now() - MFBT > 60000) { MFBT = Date.now(); cidPost("bolos").then(r => { if (r) { MFB = r.list; if (VIEW === "records") draw(); } }); }
+    return MFB && MFB.length ? '<div class="sect"><span class="lbl">Vehicle &amp; weapon BOLOs · ' + MFB.length + '</span></div><div class="mf">' + MFB.map(f => '<button class="hot" data-go="masterfile:files/' + esc(f.id) + '"><em>' + esc(f.kind) + "</em><b>" + esc(f.tag) + "</b><span>" + esc(f.name) + "</span>" + mfTags(f.flags) + "<small>" + (f.postal ? "Last seen postal " + f.postal + ", " + (ago(f.seen) === "now" ? "just now" : ago(f.seen) + " ago") : "No sightings yet") + "</small></button>").join("") + "</div>" : "";
   }
   function recResults() {
     if (!REC) return '<p class="rec-hint">Tip: a last name finds every report it appears in. Results show newest first.</p>';
@@ -372,9 +386,10 @@
   }
   function hl(v, q) { v = String(v).replace(/\s*\(\d{15,21}\)/g, ""); const i = v.toLowerCase().indexOf(q.toLowerCase()); return i < 0 ? esc(v) : esc(v.slice(0, i)) + "<mark>" + esc(v.slice(i, i + q.length)) + "</mark>" + esc(v.slice(i + q.length)); }
   async function runSearch(q) {
-    REC_BUSY = true; draw();
+    REC_BUSY = true; MASTER = null; draw(); const mf = REC_KIND === "any" ? null : cidPost("lookup", { q: q, kind: REC_KIND });
     const r = await Portal.post({ action: "recordsSearch", session: SESSION, q: q, kind: REC_KIND }).catch(() => ({ ok: false, error: "Couldn't reach the records server." }));
     REC_BUSY = false; REC = r.ok ? r : { q: q, error: r.error === "AUTH" ? "Sign on again." : r.error }; draw();
+    const f = await mf; if (f && REC && REC.q === q) { MASTER = { q: q, people: f.people, files: f.files }; if (VIEW === "records") draw(); }
   }
   // ---------- quick reference ----------
   async function loadRef() { const r = await Portal.post({ action: "quickRef", session: SESSION }).catch(() => null); REF = r && r.ok ? r : { penal: [], tenCodes: [], error: true }; if (VIEW === "reference") draw(); }
@@ -878,6 +893,7 @@
     const ua = e.target.closest("[data-ua]"); if (ua) { UNI_ALL = ua.getAttribute("data-ua") === "1"; LS.set("mdt:uniAll", UNI_ALL ? "1" : ""); draw(); return; }
     const sx = e.target.closest("[data-sex]"); if (sx && SHOW_FEMALE) { SEX = sx.getAttribute("data-sex"); LS.set("mdt:sex", SEX); draw(); return; }
     const rk = e.target.closest("[data-rk]"); if (rk) { REC_KIND = rk.getAttribute("data-rk"); const q = ($("recQ") || {}).value || ""; REC = null; draw(); const n = $("recQ"); if (n) { n.value = q; n.focus(); } return; }
+    const mn = e.target.closest("[data-mfnew]"); if (mn) { mn.disabled = true; cidPost("personNew", { name: MASTER.q }).then(r => { if (r) go("masterfile:people/" + r.id); else { mn.disabled = false; toast("Couldn't start the record. Try again."); } }); return; }
     const rc = e.target.closest("[data-rec]"); if (rc) { const r = REC.results[+rc.getAttribute("data-rec")]; modal("<h3>" + esc(r.icon + " " + r.form) + '</h3><dl class="kv full">' + r.fields.map(f => "<dt>" + esc(f.label) + "</dt><dd>" + hl(f.value, REC.q).replace(/\n/g, "<br>") + "</dd>").join("") + '</dl><div class="md-act"><button class="btn ghost" data-close>Close</button></div>'); return; }
     const cn = e.target.closest("[data-close-notice]"); if (cn) { cn.disabled = true; Portal.post({ action: "mdtNoticeClose", session: SESSION, id: cn.getAttribute("data-close-notice") }).then(r => { if (r.ok) { DATA.board.notices = DATA.board.notices.filter(n => n.id !== cn.getAttribute("data-close-notice")); draw(); toast("Cleared."); } else { cn.disabled = false; toast(r.error || "Couldn't clear it."); } }); return; }
     if (e.target.closest("[data-new-notice]")) {

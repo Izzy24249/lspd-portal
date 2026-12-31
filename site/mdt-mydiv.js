@@ -7,7 +7,7 @@
   try { OPEN = JSON.parse(localStorage.getItem("mdt:mydivOpen") || "{}") || {}; } catch (e) {}
   const SUB = [["stats", "Division stats", "i-chart"], ["record", "My record", "i-shield"], ["certs", "My certs", "i-cert"], ["roster", "Roster", "i-file"], ["vehicles", "Vehicles", "i-car"], ["uniforms", "Uniforms", "i-shirt"]];
   const ICON = { "i-chart": "i-star" };
-  // CID pages (cid-app.html): My Division → CID → Investigations, Reports → Send to CID and Terminal → City map for everyone.
+  // CID pages (cid-app.html): My Division → CID → Investigations, Reports → Send to CID, Terminal → Master file and City map for everyone.
   // Both only show for people the CID storage lets in, so while testing only the testers see them
   let CIDOK = false, CIDASK = false;
   const isCid = d => /^CID$/i.test(String(d.name || "").trim()), subs = id => CIDOK && LIST.some(d => d.id === id && isCid(d)) ? [["cases", "Investigations", "i-search"]].concat(SUB) : SUB;
@@ -16,7 +16,7 @@
     let s = ""; try { s = localStorage.getItem("lspd_sess") || ""; } catch (e) {}
     if (!s || s !== M().session) return;                                   // not while viewing the MDT as someone else
     fetch("/api/cid", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ action: "me", session: s }) }).then(r => r.json())
-      .then(r => { if (r && r.ok) { CIDOK = true; ["sendCidNav", "cityMapNav"].forEach(i => { const a = document.getElementById(i); if (a) a.hidden = false; }); nav(LIST); } }).catch(() => {});
+      .then(r => { if (r && r.ok) { CIDOK = window.LSPD_CID = true; ["sendCidNav", "cityMapNav", "masterNav"].forEach(i => { const a = document.getElementById(i); if (a) a.hidden = false; }); nav(LIST); } }).catch(() => {});
   }
   const ago = t => { const s = (Date.now() - t) / 1000; return s < 3600 ? Math.max(1, Math.round(s / 60)) + "m ago" : s < 86400 ? Math.round(s / 3600) + "h ago" : Math.round(s / 86400) + "d ago"; };
   const day = t => new Date(t).toLocaleDateString(undefined, { month: "short", day: "numeric" });
