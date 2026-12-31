@@ -1245,3 +1245,36 @@ button.pbx-box:hover{border-color:var(--green)}
 .so-b:disabled{opacity:.5;cursor:default}
 .so-q{font-size:13px;color:var(--tx);font-style:italic;margin:2px 0 3px}
 .so-by{color:var(--mute);font-size:11.5px}
+/* ---------- callsign requests ---------- */
+.rq-hb{display:flex;gap:8px;flex-wrap:wrap}
+.rq-bar{display:flex;gap:10px;align-items:center;justify-content:space-between;flex-wrap:wrap;margin-bottom:14px}
+.rq-bar input{height:38px;width:280px;max-width:100%;border-radius:10px;border:1px solid var(--line2);background:#0b1220;color:var(--tx);padding:0 12px;font:inherit;font-size:13px;outline:0}
+.rq-list{display:grid;grid-template-columns:repeat(auto-fill,minmax(min(100%,400px),1fr));gap:12px;align-items:start}
+.rq-c{display:grid;gap:12px;padding:16px;border-radius:14px;border:1px solid var(--line2);background:var(--glass)}
+.rq-c.st-waiting{border-color:rgba(255,190,61,.38)}.rq-c.st-needscs{border-color:rgba(96,165,250,.45)}
+.rq-top{display:flex;justify-content:space-between;align-items:flex-start;gap:10px;flex-wrap:wrap}
+.rq-nm{display:block;font-size:17px;overflow-wrap:anywhere}.rq-top small,.rq-foot small{color:var(--mute);font-size:12px}
+.rq-chips{display:flex;gap:5px;flex-wrap:wrap}
+.rq-form{display:grid;grid-template-columns:minmax(0,1.5fr) minmax(0,1fr);gap:10px}
+.rq-form label{display:grid;gap:5px;font-size:12px;color:var(--mute)}
+.rq-form input,.rq-form select{width:100%;height:40px;border-radius:9px;border:1px solid var(--line2);background:#0b1220;color:var(--tx);padding:0 11px;font:inherit;font-size:14px;color-scheme:dark}
+.rq-form select{font:700 14px "JetBrains Mono",monospace}
+.rq-bar input:focus,.rq-form input:focus,.rq-form select:focus,#rqWhy:focus{outline:0;border-color:var(--blue)}
+.rq-acts{display:flex;gap:8px}.rq-acts .pbx-btn{height:40px}.rq-acts .go{flex:1}
+.pbx-btn.rq-no{color:#ff9aa5;border-color:rgba(255,93,108,.45)}.pbx-btn.rq-no:hover{background:rgba(255,93,108,.14)}
+.rq-note{font-size:13px;color:var(--mute)}.rq-note b{color:var(--tx)}
+.rq-foot{display:flex;justify-content:space-between;align-items:center;gap:10px;flex-wrap:wrap}
+.rq-h{font:700 24px "Barlow Condensed",sans-serif;letter-spacing:.05em}.rq-p{color:var(--mute);font-size:14px;line-height:1.5}
+.rq-ul{padding-left:18px;display:grid;gap:6px;font-size:14px}.rq-rs{display:flex;flex-wrap:wrap;gap:6px}
+#rqWhy{width:100%;border-radius:10px;border:1px solid var(--line2);background:#0b1220;color:var(--tx);padding:10px 12px;font:inherit;resize:vertical}
+.rq-end{display:flex;justify-content:flex-end;gap:10px;flex-wrap:wrap}
+.rq-bg{display:grid;gap:1px;border:1px solid var(--line);border-radius:10px;overflow:hidden;background:rgba(0,0,0,.18)}
+.rq-bgh{display:flex;justify-content:space-between;align-items:center;gap:8px;padding:9px 11px}
+.rq-link{background:none;border:0;color:var(--blue2);font:600 11px "JetBrains Mono",monospace;cursor:pointer}.rq-link:hover{text-decoration:underline}
+.rq-f{display:grid;grid-template-columns:20px 1fr;gap:9px;align-items:start;padding:6px 11px;font-size:13px}
+.rq-f i{width:20px;height:20px;display:grid;place-items:center;border-radius:6px;font:800 11px Inter,sans-serif;background:rgba(255,255,255,.07);color:var(--mute)}
+.rq-f b{font-weight:500}.rq-f small{display:block;color:var(--mute);font-size:12px;overflow-wrap:anywhere}
+.rq-f.ok i{background:rgba(52,217,150,.14);color:var(--green)}.rq-f.no{background:rgba(255,93,108,.09)}.rq-f.no i{background:var(--red);color:#fff}.rq-f.no b{font-weight:700;color:#ffb3ba}
+.rq-f.warn i,.rq-f.unk i{background:rgba(255,190,61,.16);color:var(--amber)}.rq-f.unk b,.rq-f.warn b{color:#fcd34d}.rq-f.info i{background:rgba(76,141,255,.16);color:var(--blue2)}
+.rq-pl{display:grid;gap:6px;padding:6px 11px 11px 40px}.rq-pl a{padding:7px 10px;border-radius:8px;background:rgba(255,255,255,.04);font-size:13px}.rq-pl a:hover{background:rgba(255,255,255,.08)}.rq-pl small{display:block;color:var(--mute);font-size:12px}
+.rq-dm{white-space:pre-wrap;overflow-wrap:anywhere;padding:11px 13px;border-radius:10px;border:1px solid var(--line2);background:#0b1220;font-size:13.5px}.rq-dm small{display:block;color:var(--mute);font-size:11.5px;margin-bottom:5px}

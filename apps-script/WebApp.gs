@@ -21,7 +21,7 @@
  */
 
 // Bump when the website needs something new from this file. admin.html warns if this is behind.
-const BACKEND_VERSION = 215;
+const BACKEND_VERSION = 216;
 
 const PROPS_ = PropertiesService.getScriptProperties();
 const CONFIG_SHEET_ = "Portal Config";
@@ -5431,6 +5431,7 @@ function handleAdmin_(d) {
   if (/^ob(Board|Add|Unlist|Preview|Push)$/.test(a)) return obHandle_(d);
   if (/^cd(Board|Scan|Apply)$/.test(a)) return cdHandle_(d);
   if (/^id(Board|Scan|Fix)$/.test(a)) return idHandle_(d);
+  if (/^rq(Board|Check|Dms|Accept|Deny)$/.test(a)) return rqHandle_(d);
   if (a === "builderLog") return builderLog_(d);
   if (/^unit(View|Kudos|Award|Session|Join|SessionClose|CheckSave|CheckStart|CheckTake|CheckClose|CheckScores)$/.test(a) || a === "deptRoster" || a === "lbView" || a === "trainRec" || a === "signoffs" || a === "signOff") return unitAct_(d);
   if (a === "mdtBriefPost" || a === "mdtBriefAck") return mdtBrief_(d);
@@ -7459,4 +7460,238 @@ function obPush_(A) {
   try { const c = CacheService.getScriptCache(); c.removeAll(["promo_people", "promo_view_onboard", "roster_calls2"]); const oid = rosterTabByName_(ONBOARD_TAB_);
     if (oid != null) { c.removeAll(["roster_tab6_" + oid + "_" + RANK_COL_ + "_all", "roster_tab6_" + oid, "roster_tab6_" + oid + "_" + RANK_COL_, "roster_tab6_" + oid + "_" + RANK_COL_ + TIG_COL_, "roster_tab6_" + oid + "_all", "roster_tab6_" + oid + "_" + RANK_COL_ + TIG_COL_ + "_all", "roster_tab6_" + oid + "_" + RANK_COL_ + TIG_COL_ + OB_DATE_COL_ + "_all"]); } } catch (e) {}
   return { ok: true, removed: out.done.length, cleaned: out.cleaned, done: out.done.map(p => ({ callsign: p.callsign, officer: p.officer, toRow: p.toRow })), skipped: out.skipped.map(p => ({ callsign: p.callsign, officer: p.officer, error: p.error })) };
+}
+
+
+// =====================================================================================================================
+// ---- Callsign requests (portal owner only): the "LSPD Roster Request" posts LSPD Utility makes in Discord ----
+//  The page reads the channel with the MDT bot token. Approve = an open L-8## spot on the Onboarding roster is filled in
+//  (name, Discord ID, today's date), then the Discord post is marked accepted and the officer's nickname is set.
+//  Before that, the person is looked up on every roster tab (Main, Onboarding, terminations, blacklist) and in the punishment posts.
+//  Deny = the Discord post is marked denied. Every decision is also kept in the "Roster Requests" tab, so a request is
+//  never handled twice even when Discord can't be updated.
+// =====================================================================================================================
+const RQ_CHANNEL_ = "1514645807608102942", RQ_GUILD_ = "1176588747991699536";
+const RQ_SHEET_ = "Roster Requests", RQ_HEAD_ = ["Message ID", "Discord ID", "Name", "Decision", "Callsign", "Reason", "By", "At", "Discord"];
+// the Discord roles every accepted officer gets
+const RQ_ROLES_ = [{ id: "1176623196494118973", name: "Police Officer" }, { id: "1177062719845826590", name: "Needs Training" }, { id: "1309766939455000578", name: "Needs RA" }, { id: "1176588748016848957", name: "LSPD" }];
+const RQ_BY_RE_ = /\b(accepted|approved|denied|declined|rejected)\s+by\b/i;
+function rqApi_(method, path, body, why) {   // why = who did it, shown as the reason in Discord's audit log
+    // one Discord call as the MDT bot: { c: http code, j: parsed answer, why: plain-words problem }
+  const tok = PROPS_.getProperty("BOT_TOKEN"); if (!tok) return { c: 0, j: null, why: "no MDT bot token is saved (Admin → Officer Accounts → MDT Discord bot)" };
+  try {
+    const o = { method: method, headers: { Authorization: "Bot " + tok }, muteHttpExceptions: true }; if (body) { o.contentType = "application/json"; o.payload = JSON.stringify(body); }
+    if (why) o.headers["X-Audit-Log-Reason"] = encodeURIComponent(clip_(why, 160)).slice(0, 500).replace(/%[^%]{0,1}$/, "");
+    const r = UrlFetchApp.fetch("https://discord.com/api/v10" + path, o), c = r.getResponseCode(); let j = null; try { j = JSON.parse(r.getContentText()); } catch (e) {}
+    return { c: c, j: j, why: c >= 200 && c < 300 ? "" : c === 401 ? "Discord says the saved bot token isn't valid" : c === 429 ? "Discord is rate limiting the bot, try again in a minute" : "Discord said " + c + (j && j.message ? " (" + clip_(str_(j.message), 120) + ")" : "") };
+  } catch (e) { return { c: 0, j: null, why: "Discord couldn't be reached: " + errMsg_(e) }; }
+}
+// all the words in a post, whichever way the bot built it (plain text, embeds, or the newer containers)
+function rqText_(m) {
+  const out = [str_(m.content)];
+  (m.embeds || []).forEach(e => { out.push(str_(e.title), str_(e.description)); (e.fields || []).forEach(f => out.push(str_(f.name).replace(/[:\s]+$/, "") + ": " + str_(f.value))); });
+  const walk = L => (L || []).forEach(c => { if (!c) return; if (c.type === 10) out.push(str_(c.content)); walk(c.components); });
+  walk(m.components); return out.filter(Boolean).join("\n");
+}
+function rqParse_(m) {   // a Discord message -> a request, or null when it's something else
+  const t = rqText_(m).replace(/[*`]/g, ""); if (!/roster request/i.test(t)) return null;
+  const line = re => { const x = re.exec(t); return x ? x[1].trim() : ""; };
+  const id = line(/^\W*discord id\s*:[^\d\n]*(\d{15,21})/im) || line(/^\W*discord\s*:\s*<@!?(\d{15,21})>/im); if (!id) return null;
+  const by = /\b(accepted|approved|denied|declined|rejected)\s+by\b[^\n]*?<@!?(\d{15,21})>/i.exec(t) || /\b(accepted|approved|denied|declined|rejected)\s+by()\s*:\s*([^\n]+)/i.exec(t);
+  return { msg: str_(m.id), id: id, name: clip_(line(/^\W*name[ \t]*:[ \t]*([^\n]+)/im), 60), at: Date.parse(m.timestamp) || 0,
+    st: by || RQ_BY_RE_.test(t) ? (/accept|approv/i.test(by ? by[1] : RQ_BY_RE_.exec(t)[1]) ? "accepted" : "denied") : "waiting", byId: by ? str_(by[2]) : "", by: by ? clip_(str_(by[3]), 60) : "" };
+}
+// "Naylani C." or "Naylani Cruz" -> the roster's own style, "C. Naylani" / "N. Cruz" (only a suggestion; it can be edited before approving)
+function rqName_(n) {
+  const p = str_(n).replace(/\s+/g, " ").trim().split(" "), cap = s => s.charAt(0).toUpperCase() + s.slice(1); if (p.length < 2) return cap(p[0] || "");
+  const f = p[0], l = p[p.length - 1], ini = s => /^[a-z]\.?$/i.test(s);
+  if (ini(l) && !ini(f)) return l.charAt(0).toUpperCase() + ". " + cap(f);
+  return f.charAt(0).toUpperCase() + ". " + cap(l);
+}
+function rqSheet_() {
+  const ss = ss_(); let sh = ss.getSheetByName(RQ_SHEET_);
+  if (!sh) { sh = ss.insertSheet(RQ_SHEET_); sh.appendRow(RQ_HEAD_); sh.setFrozenRows(1); sh.getRange(1, 1, 1, RQ_HEAD_.length).setFontWeight("bold"); sh.getRange("A:B").setNumberFormat("@"); }
+  return sh;
+}
+function rqLog_() {   // message ID -> the latest decision made here
+  const sh = ss_().getSheetByName(RQ_SHEET_), out = {}; if (!sh || sh.getLastRow() < 2) return out;
+  sh.getRange(2, 1, sh.getLastRow() - 1, RQ_HEAD_.length).getValues().forEach(r => { const k = str_(r[0]).replace(/^'/, ""); if (k) out[k] = { st: str_(r[3]), cs: str_(r[4]), reason: str_(r[5]), by: str_(r[6]), at: isDate_(r[7]) ? r[7].getTime() : 0 }; });
+  return out;
+}
+function rqSpots_() {   // every L-8## spot on the Onboarding roster; open = no name, no Discord ID and no formula in either
+  const sh = rosterBook_().getSheetByName(ONBOARD_TAB_); if (!sh) throw new Error("The \"" + ONBOARD_TAB_ + "\" tab wasn't found in the roster sheet.");
+  const rng = sh.getRange(1, 1, sh.getLastRow(), 4), d = rng.getDisplayValues(), F = rng.getFormulas(), rows = [];
+  d.forEach((r, i) => { const cs = str_(r[0]).toUpperCase(); if (!/^L-?8\d\d$/.test(cs)) return;
+    const nm = str_(r[2]), id = str_(r[3]).replace(/\D/g, ""); rows.push({ r: i + 1, cs: cs, name: nm, id: id, open: !nm && !str_(r[3]) && !F[i][2] && !F[i][3] }); });
+  return { sh: sh, rows: rows };
+}
+function rqOnRoster_(spots) {   // Discord ID -> { cs, name, tab } on the Personnel or Onboarding roster, read fresh
+  const out = {}; spots.rows.forEach(x => { if (x.id) out[x.id] = { cs: x.cs, name: x.name, tab: "Onboarding" }; });
+  idSheetRows_().forEach(x => { if (x.id && x.tab === "Personnel") out[x.id] = { cs: x.cs, name: x.name, tab: "Personnel" }; });
+  return out;
+}
+// "C. Naylani" as typed, or a full name turned into first initial + last name
+function rqRosterName_(n) { n = str_(n).replace(/\s+/g, " ").replace(/\|/g, "").trim(); const m = /^([a-z])\.\s*(\S.*)$/i.exec(n); return clip_(m ? m[1].toUpperCase() + ". " + m[2] : rqName_(n), 40); }
+// L-XXX | PO F. Last | LSPD — Discord allows 32 characters, so a long last name is shortened, never the callsign or LSPD
+function rqNick_(cs, name) { return cs + " | PO " + name.slice(0, 32 - (cs + " | PO  | LSPD").length).trim() + " | LSPD"; }
+// the drop-down's own spelling of an option, for lists typed into the rule and lists taken from a range
+function rqDrop_(cell, want) {
+  try { const v = cell.getDataValidation(); if (v && v.getCriteriaType() === SpreadsheetApp.DataValidationCriteria.VALUE_IN_RANGE) {
+    const hit = [].concat.apply([], v.getCriteriaValues()[0].getDisplayValues()).find(x => str_(x).toLowerCase() === want.toLowerCase()); if (hit) return hit; } } catch (e) {}
+  return pbDropOpt_(cell, want);
+}
+// every terminations / blacklist tab in the roster sheet, read once: [{ tab, kind, rows }]
+function rqPast_() {
+  return rosterBook_().getSheets().map(sh => { const n = sh.getName(), kind = /black\s*-?\s*list/i.test(n) ? "black" : /terminat/i.test(n) ? "term" : ""; if (!kind || sh.getLastRow() < 1) return null;
+    return { tab: n, kind: kind, rows: sh.getRange(1, 1, sh.getLastRow(), Math.min(sh.getLastColumn(), 20)).getDisplayValues() }; }).filter(Boolean);
+}
+// where else is this person? sure = same Discord ID, otherwise only the name matches
+function rqLookup_(id, name, past, dept) {
+  const out = [], same = t => { t = str_(t); return /^[a-z][a-z.'’ -]{2,40}$/i.test(t.replace(/^.*\|\s*(?=[^|]*$)/, "")) && /[\s.]/.test(t) && idNameOk_(t, name); };
+  (dept || []).forEach(x => { if (x.id !== id && idNameOk_(x.name, name)) out.push({ kind: "roster", tab: x.tab + " roster", sure: false, info: x.cs + " · " + x.name }); });
+  past.forEach(p => { let named = null, hit = null;
+    p.rows.forEach((r, i) => { if (hit) return; const byId = r.some(c => str_(c).replace(/\D/g, "") === id || (str_(c).match(/\d{15,21}/g) || []).indexOf(id) !== -1); if (!byId && (named || !r.some(same))) return;
+      const x = { kind: p.kind, tab: p.tab, sure: byId, row: i + 1, info: clip_(r.map(str_).filter(c => c && c.replace(/\D/g, "") !== id && !/^(true|false)$/i.test(c)).slice(0, 7).join(" · "), 220) }; if (byId) hit = x; else named = x; });
+    if (hit || named) out.push(hit || named); });
+  return out.sort((a, b) => (b.sure - a.sure) || ((b.kind === "black") - (a.kind === "black")));
+}
+// ---- punishments: another bot's slash command can't be run from here, so the posts LSPD Utility leaves in Discord are searched ----
+function rqSearch_(qs) {
+  let r = null; for (let i = 0; i < 2; i++) { r = rqApi_("get", "/guilds/" + RQ_GUILD_ + "/messages/search?limit=25&" + qs); if (r.c !== 202 && r.c !== 429) break;
+    if (!i) Utilities.sleep(Math.min(4, Math.max(1, Number(r.j && r.j.retry_after) || 1)) * 1000); }
+  if (r.c !== 200 || !r.j) return { ok: false, why: r.c === 202 ? "Discord is still indexing the server, try again shortly" : r.c === 403 ? r.why + "; the bot needs Read Message History and the Message Content intent" : r.why };
+  return { ok: true, total: Number(r.j.total_results) || 0, list: [].concat.apply([], r.j.messages || []) };
+}
+const RQ_PUN_RE_ = /lspd punishment|punishment issued|disciplinary (notice|record)|record id\b|\bblacklist(ed)?\b|\[(verbal|written|strike|suspen|demot|terminat|blacklist|warning)/i;
+function rqPunParse_(m, id) {   // a found post -> a punishment about this person, or null (e.g. they only issued it)
+  const t = rqText_(m).replace(/[*`_]/g, ""); if (!RQ_PUN_RE_.test(t) || t.indexOf(id) === -1) return null;
+  const labels = []; t.replace(/^\W*(member|officer|user|subject|issued by|issuer|supervisor|reviewed by|moderator|staff)\b/gim, (x, l, at) => { labels.push([at, l.toLowerCase()]); return x; });
+  let about = !labels.length, at = -1; while ((at = t.indexOf(id, at + 1)) !== -1) { const l = labels.filter(x => x[0] < at).pop(); if (!l || /member|officer|user|subject/.test(l[1])) about = true; } if (!about) return null;
+  const f = re => { const x = re.exec(t); return x ? clip_(x[1].replace(/<@!?\d+>/g, "").trim(), 160) : ""; };
+  return { no: f(/\bcase\W{1,3}([A-Za-z0-9]{6,12})\b/i) || f(/record id\W{1,4}([\w-]+)/i), what: f(/punishment issued\W{1,4}([^\n]+)/i) || f(/\baction\W{1,4}([^\n]+)/i) || f(/\[([A-Z_ ]{4,30})\]/) || (/blacklist/i.test(t) ? "Blacklist" : "Punishment"),
+    reason: f(/^\W*reason\W{1,4}([^\n]+)/im), len: f(/active for\W{1,4}([^\n]+)/i), at: Date.parse(m.timestamp) || 0, url: "https://discord.com/channels/" + RQ_GUILD_ + "/" + m.channel_id + "/" + m.id };
+}
+function rqPunish_(id) {
+  // first: can the bot see punishment posts at all? Without this, "nothing found" would look like a clean record
+  const c = CacheService.getScriptCache(); if (c.get("rq_punsee") !== "1") {
+    const t = rqSearch_("author_type=bot&content=" + encodeURIComponent("LSPD Punishment Case")); if (!t.ok) return { ok: false, why: t.why };
+    if (!t.list.some(m => RQ_PUN_RE_.test(rqText_(m)))) return { ok: false, why: "the MDT bot can't see any punishment posts, so it needs access to the punishment log channel" };
+    c.put("rq_punsee", "1", 3600); }
+  const a = rqSearch_("content=" + id), b = rqSearch_("mentions=" + id); if (!a.ok) return { ok: false, why: a.why }; if (!b.ok) return { ok: false, why: b.why };
+  const seen = {}, list = a.list.concat(b.list).filter(m => !seen[m.id] && (seen[m.id] = 1) && m.author && m.author.bot).map(m => rqPunParse_(m, id)).filter(Boolean), nos = {};
+  return { ok: true, list: list.sort((x, y) => y.at - x.at).filter(x => !x.no || !nos[x.no] && (nos[x.no] = 1)).slice(0, 12), more: Math.max(a.total, b.total) > 25 };
+}
+// what the bot itself wrote to someone in a DM after their request (opening the DM sends nothing). Disciplinary DMs are left out.
+function rqDms_(q) {
+  const me = rqApi_("get", "/users/@me"), ch = rqApi_("post", "/users/@me/channels", { recipient_id: q.id }); if (me.c !== 200 || ch.c !== 200) return { ok: false, error: "Couldn't open the bot's DMs: " + (me.why || ch.why) + "." };
+  const r = rqApi_("get", "/channels/" + ch.j.id + "/messages?limit=50"); if (r.c !== 200) return { ok: false, error: "Couldn't read the bot's DMs: " + r.why + "." };
+  return { ok: true, bot: str_(me.j.global_name || me.j.username), list: r.j.filter(m => m.author && m.author.id === me.j.id && Date.parse(m.timestamp) >= q.at - 60000 && !/disciplin|punish/i.test(rqText_(m))).reverse().slice(0, 8).map(m => ({ at: Date.parse(m.timestamp), text: clip_(rqText_(m), 1800) })) };
+}
+function rqBoard_() {
+  let spots = { rows: [] }, on = {}, err = "", past = [], pastErr = ""; try { spots = rqSpots_(); on = rqOnRoster_(spots); } catch (e) { err = errMsg_(e); }
+  try { past = rqPast_(); } catch (e) { pastErr = errMsg_(e); }
+  const dept = Object.keys(on).map(k => Object.assign({ id: k }, on[k]));
+  const log = rqLog_(), list = []; let before = "", derr = "", poster = "";
+  for (let p = 0; p < 3; p++) {   // the newest 300 posts in the channel
+    const r = rqApi_("get", "/channels/" + RQ_CHANNEL_ + "/messages?limit=100" + (before ? "&before=" + before : ""));
+    if (r.c !== 200 || !Array.isArray(r.j)) { derr = r.why + (r.c === 403 || r.c === 404 ? ". The MDT bot needs View Channel and Read Message History in the roster request channel." : ""); break; }
+    r.j.forEach(m => { const q = rqParse_(m); if (q) { list.push(q); poster = poster || str_(m.author && m.author.id); } }); if (r.j.length < 100) break; before = str_(r.j[r.j.length - 1].id);
+  }
+  const removed = {}; try { obrEntries_().forEach(e => { if (e.status === "removed" && e.id) removed[e.id] = Math.max(removed[e.id] || 0, e.doneAt); }); } catch (e) {}
+  const seen = {}, now = Date.now();
+  const items = list.sort((a, b) => b.at - a.at).map(q => {
+    const L = log[q.msg], w = on[q.id] || null;
+    if (L) { q.st = L.st; q.by = L.by; q.byId = ""; q.cs = L.cs; q.reason = L.reason; q.doneAt = L.at; }
+    if (q.byId && q.st !== "waiting") { const p = rosterPerson_(q.byId); q.by = p ? ((p.callsign ? p.callsign + " | " : "") + p.name) : "Discord user " + q.byId; }
+    q.suggest = rqName_(q.name); q.roster = w; q.dup = !!seen[q.id]; seen[q.id] = 1;
+    // accepted with the button in Discord, but nobody has given them a spot yet (last 14 days, and not since removed)
+    if (q.st === "accepted" && !w && !L && !q.dup && !err && now - q.at < 14 * 864e5 && !(removed[q.id] > q.at)) q.st = "needscs";
+    delete q.byId; return q;
+  });
+  const open = q => q.st === "waiting" || q.st === "needscs", todo = items.filter(open).sort((a, b) => a.at - b.at);   // first come, first served
+  // someone may have been given a callsign in their Discord nickname already ("L-841 | PO C.Naylani | LSPD"): offer that one first
+  todo.filter(q => !q.roster && !q.dup).slice(0, 12).forEach(q => { const g = rqApi_("get", "/guilds/" + RQ_GUILD_ + "/members/" + q.id); if (g.c === 200 && g.j) q.nickCs = callsignIn_(g.j.nick).toUpperCase(); else if (g.c === 404) q.left = true; });
+  todo.forEach(q => { q.found = rqLookup_(q.id, q.suggest, past, dept); });
+  const bot = rqApi_("get", "/users/@me");
+  return { ok: true, error: err, discordError: derr, dms: dmOn_(), items: todo.concat(items.filter(q => !open(q)).slice(0, 40)), open: spots.rows.filter(x => x.open).map(x => x.cs), spots: spots.rows.length,
+    tabs: past.map(p => ({ name: p.tab, kind: p.kind })), tabsError: pastErr, sameBot: bot.c === 200 && poster ? str_(bot.j.id) === poster : null, bot: bot.c === 200 ? str_(bot.j.global_name || bot.j.username) : "", roles: RQ_ROLES_.map(x => x.name),
+    channel: "https://discord.com/channels/" + RQ_GUILD_ + "/" + RQ_CHANNEL_, at: now };
+}
+// the post after a decision: old "… by" / pending lines out, the new line above the buttons, Approve and Deny greyed out (the Roster link stays)
+function rqMarked_(m, line) {
+  const drop = t => { let by = false; return str_(t).split("\n").filter(x => { if (RQ_BY_RE_.test(x)) { by = true; return false; }
+    return !(by && /^\W*(reason|callsign)\W*:/i.test(x)) && !/^\W*(status\W*)?(pending|awaiting|waiting)\b/i.test(x); }).join("\n").trim(); };
+  const btns = L => (L || []).map(c => { const x = Object.assign({}, c); if (x.type === 2 && x.custom_id) x.disabled = true; if (x.components) x.components = btns(x.components); return x; });
+  let C = btns(m.components);
+  if (Number(m.flags || 0) & 32768) {   // containers (Components V2)
+    const clean = L => L.map(c => c.type === 10 ? Object.assign({}, c, { content: drop(c.content) }) : c.components && c.type !== 1 ? Object.assign({}, c, { components: clean(c.components) }) : c).filter(c => c.type !== 10 || c.content);
+    C = clean(C); const box = C.find(c => c.type === 17), L = box ? box.components : C, add = { type: 10, content: line };
+    let i = L.map(c => c.type).lastIndexOf(1); if (i === -1) i = L.length; else if (i > 0 && L[i - 1].type === 14) i--;
+    L.splice(i, 0, add); return { flags: 32768, components: C, allowed_mentions: { parse: [] } };
+  }
+  const E = (m.embeds || []).map(e => ({ title: e.title, description: e.description, url: e.url, color: e.color, timestamp: e.timestamp, footer: e.footer && { text: e.footer.text }, author: e.author && { name: e.author.name }, thumbnail: e.thumbnail && { url: e.thumbnail.url }, image: e.image && { url: e.image.url },
+    fields: (e.fields || []).filter(f => !RQ_BY_RE_.test(f.name)).map(f => ({ name: f.name, value: f.value, inline: f.inline })) }));
+  if (E.length) { E[0].description = [drop(E[0].description), line].filter(Boolean).join("\n\n"); return { embeds: E, components: C, allowed_mentions: { parse: [] } }; }
+  return { content: clip_([drop(m.content), line].filter(Boolean).join("\n"), 1990), components: C, allowed_mentions: { parse: [] } };
+}
+function rqTell_(m, line) {   // mark the post; if this bot didn't write it, answer under it instead. "" when it worked, else what went wrong
+  const r = rqApi_("patch", "/channels/" + RQ_CHANNEL_ + "/messages/" + m.id, rqMarked_(m, line)); if (r.c === 200) return { ok: true, how: "post updated" };
+  const p = rqApi_("post", "/channels/" + RQ_CHANNEL_ + "/messages", { content: clip_(line, 1900), message_reference: { message_id: str_(m.id), fail_if_not_exists: false }, allowed_mentions: { parse: [] } });
+  if (p.c === 200) return { ok: true, how: "answered under the post", note: "the post itself couldn't be changed (" + r.why + "), so the answer was put under it. Its buttons still work in Discord." };
+  return { ok: false, how: "not updated: " + r.why, note: "the Discord post couldn't be updated: " + r.why };
+}
+function rqHandle_(d) {
+  const acct = officerSession_(d.session); if (!acct) return { ok: false, error: "AUTH" };
+  if (!cdOwner_(acct)) return { ok: false, error: "Callsign requests are for the portal owner only." };
+  const a = d.action; if (a === "rqBoard") return rqBoard_();
+  const mid = str_(d.msg); if (!/^\d{15,21}$/.test(mid)) return { ok: false, error: "That request wasn't found." };
+  const g = rqApi_("get", "/channels/" + RQ_CHANNEL_ + "/messages/" + mid);   // always decide on the post as it is right now
+  if (g.c !== 200 || !g.j) return { ok: false, error: g.c === 404 ? "That request was deleted in Discord." : "Couldn't read the request: " + g.why + "." };
+  const q = rqParse_(g.j); if (!q) return { ok: false, error: "That post isn't a roster request." };
+  if (a === "rqCheck") return Object.assign({ ok: true, pun: rqPunish_(q.id) });
+  if (a === "rqDms") return rqDms_(q);
+  const who = pbWho_(acctProfile_(acct)) || acct.username, accept = a === "rqAccept", reason = clip_(str_(d.reason).replace(/\s+/g, " "), 300), name = accept && str_(d.name) ? rqRosterName_(d.name) : "";
+  const out = withLock_(() => {
+    const L = rqLog_()[mid], sh = rqSheet_(), row = (dec, cs) => { sh.appendRow(["'" + mid, "'" + q.id, cellSafe_(name || q.name), dec, cs, cellSafe_(reason), cellSafe_(who), new Date(), ""]); return sh.getLastRow(); };
+    if (!accept) {
+      if (L ? L.st === "denied" : q.st === "denied") return { ok: false, error: "This request was already denied. Refresh the page." };
+      if (L ? L.st === "accepted" : q.st === "accepted") return { ok: false, error: "This request was already accepted. Refresh the page." };
+      return { ok: true, row: row("denied", "") };
+    }
+    const S = rqSpots_(), have = rqOnRoster_(S)[q.id];
+    if (have) {   // already on a roster: no second spot, only close the request
+      if (L && L.st === "accepted") return { ok: false, error: "Already accepted: they hold " + have.cs + "." };
+      return { ok: true, cs: have.cs, had: true, row: row("accepted", have.cs) };
+    }
+    if (!name) return { ok: false, error: "Enter the name for the roster." };
+    const want = callKey_(d.callsign), spot = S.rows.find(x => callKey_(x.cs) === want); if (!want || !spot) return { ok: false, error: "Pick an open callsign." };
+    if (!spot.open) return { ok: false, error: spot.cs + " was just taken" + (spot.name ? " by " + spot.name : "") + ". Refresh and pick another.", taken: spot.cs };
+    const black = rqLookup_(q.id, name, rqPast_().filter(p => p.kind === "black"), []).find(x => x.sure);
+    if (black && d.override !== true) return { ok: false, blacklisted: true, error: "Their Discord ID is on \"" + black.tab + "\" (row " + black.row + "). Nothing was changed." };
+    const today = new Date(); today.setHours(0, 0, 0, 0); const R = S.sh, miss = [];
+    R.getRange(spot.r, 4).setNumberFormat("@");   // Discord IDs are too long to be numbers
+    R.getRange(spot.r, 3, 1, 2).setValues([[cellSafe_(name), q.id]]);
+    // K hire date (the onboarding clock starts today), I Status, J Training Status
+    try { R.getRange(spot.r, 11).setNumberFormat("m/d/yy").setValue(today); SpreadsheetApp.flush(); } catch (e) { miss.push("the hire date (column K)"); }
+    [[9, "GOOD", "Status (column I)"], [10, "BPA NEEDED", "Training Status (column J)"]].forEach(x => { try { const c = R.getRange(spot.r, x[0]); c.setValue(rqDrop_(c, x[1])); SpreadsheetApp.flush(); } catch (e) { miss.push(x[2] + ", should be " + x[1]); } });
+    return { ok: true, cs: spot.cs, miss: miss, nick: rqNick_(spot.cs, name), row: row("accepted", spot.cs) };
+  });
+  if (!out.ok) return out;
+  if (accept && !out.had) try { const c = CacheService.getScriptCache(), oid = rosterTabByName_(ONBOARD_TAB_), k = "roster_tab6_" + oid;
+    c.removeAll(["promo_people", "promo_view_onboard", "roster_calls2", "rp_" + q.id].concat(oid == null ? [] : [k, k + "_all", k + "_" + RANK_COL_, k + "_" + RANK_COL_ + "_all", k + "_" + RANK_COL_ + TIG_COL_, k + "_" + RANK_COL_ + TIG_COL_ + "_all", k + "_" + RANK_COL_ + TIG_COL_ + OB_DATE_COL_ + "_all"])); } catch (e) {}
+  // the roster is saved; everything below is Discord, and a problem there is reported without undoing the decision
+  const notes = [], line = accept ? "✅ **Accepted by:** <@" + acct.id + ">\n**Callsign:** `" + out.cs + "`" : "❌ **Denied by:** <@" + acct.id + ">" + (reason ? "\n**Reason:** " + reason : "");
+  const t = rqTell_(g.j, line); if (t.note) notes.push(t.note); let how = t.how;
+  const audit = "Roster request accepted in the LSPD MDT by " + who + " [" + acct.id + "]";
+  if (accept && !out.had) {
+    (out.miss || []).forEach(x => notes.push("the roster sheet didn't take " + x + " on " + out.cs));
+    const r = rqApi_("patch", "/guilds/" + RQ_GUILD_ + "/members/" + q.id, { nick: out.nick }, audit);
+    if (r.c === 200) { how += " · nickname set"; out.nickSet = out.nick; } else notes.push("the nickname wasn't changed: " + r.why + (r.c === 403 ? ", the bot needs Manage Nicknames and a role above theirs" : r.c === 404 ? ", they may have left the server" : "") + ". It should be " + out.nick);
+    const bad = []; let why = ""; RQ_ROLES_.forEach(x => { const z = rqApi_("put", "/guilds/" + RQ_GUILD_ + "/members/" + q.id + "/roles/" + x.id, null, audit); if (z.c !== 204 && z.c !== 200) { bad.push(x.name); why = z.why + (z.c === 403 ? ", the bot needs Manage Roles and its own role above these" : ""); } });
+    if (bad.length) notes.push("these roles weren't added: " + bad.join(", ") + " (" + why + ")"); if (bad.length < RQ_ROLES_.length) how += " · roles added: " + RQ_ROLES_.filter(x => bad.indexOf(x.name) === -1).map(x => x.name).join(", ");
+  }
+  if (d.dm !== false && dmOn_() && !out.had) { const sent = dm_(q.id, accept ? "✅ Your LSPD roster request was accepted. Your callsign is **" + out.cs + "**. Welcome to the LSPD!" : "❌ Your LSPD roster request was denied." + (reason ? "\nReason: " + reason : ""));
+    if (sent) how += " · DM sent"; else notes.push("the DM didn't go through (their DMs may be closed)"); }
+  try { rqSheet_().getRange(out.row, 9).setValue(cellSafe_(clip_(how + (notes.length ? " · " + notes.join("; ") : ""), 400))); } catch (e) {}
+  return { ok: true, st: accept ? "accepted" : "denied", cs: out.cs || "", had: !!out.had, name: name || q.name, by: who, nick: out.nickSet || "", notes: notes };
 }
