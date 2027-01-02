@@ -21,7 +21,7 @@
  */
 
 // Bump when the website needs something new from this file. admin.html warns if this is behind.
-const BACKEND_VERSION = 242;
+const BACKEND_VERSION = 243;
 
 const PROPS_ = PropertiesService.getScriptProperties();
 const CONFIG_SHEET_ = "Portal Config";
@@ -7014,13 +7014,15 @@ function annPost_(built, bannerB64, ch, test, wide) {
     let c, txt;
     if (i === 0 && bannerB64) {
       body.attachments = [{ id: 0, filename: "promotion-banner.jpg" }];
-      const r = botFetch_("/channels/" + ch + "/messages", { method: "post", headers: { Authorization: "Bot " + tok }, payload: { payload_json: JSON.stringify(body), "files[0]": Utilities.newBlob(Utilities.base64Decode(str_(bannerB64).replace(/^data:[^,]*,/, "")), "image/jpeg", "promotion-banner.jpg") } });
-      c = r.getResponseCode(); txt = r.getContentText();
+      const send = () => botFetch_("/channels/" + ch + "/messages", { method: "post", headers: { Authorization: "Bot " + tok }, payload: { payload_json: JSON.stringify(body), "files[0]": Utilities.newBlob(Utilities.base64Decode(str_(bannerB64).replace(/^data:[^,]*,/, "")), "image/jpeg", "promotion-banner.jpg") } });
+      let r = send(); c = r.getResponseCode(); txt = r.getContentText();
+      if (c === 429) { let w = 2; try { w = Number(JSON.parse(txt).retry_after) || 2; } catch (e) {} if (w <= 8) { Utilities.sleep(Math.ceil(w * 1000) + 250); r = send(); c = r.getResponseCode(); txt = r.getContentText(); } else return { ok: false, rate: Math.ceil(w), error: "Discord is rate limiting the bot (wait " + Math.ceil(w) + " s)", url: first }; }
     } else {
       if (i === 0) { const L0 = top(0).filter(x => x.type !== 12); if (built.msgs[0][0] && built.msgs[0][0].type === 17) built.msgs[0][0].components = L0; else { built.msgs[0] = L0; body.components = L0; } }
       const r = rqApi_("post", "/channels/" + ch + "/messages", body); c = r.c; txt = JSON.stringify(r.j || {}); if (c !== 200) return { ok: false, error: r.why, url: first };
     }
     let j = null; try { j = JSON.parse(txt); } catch (e) {}
+    if (c === 429) return { ok: false, rate: Math.ceil(Number(j && j.retry_after) || 30), error: "Discord is rate limiting the bot", url: first };
     if (c !== 200) return { ok: false, error: "Discord said " + c + (j && j.message ? ": " + j.message : ""), url: first };
     if (!first && j && j.id) first = "https://discord.com/channels/" + (test ? "@me" : RQ_GUILD_) + "/" + ch + "/" + j.id;
     Utilities.sleep(400);
@@ -7106,7 +7108,7 @@ function pbHandle_(d) {
     const dm = rqApi_("post", "/users/@me/channels", { recipient_id: acct.id }); if (dm.c !== 200 || !dm.j) return { ok: false, error: "Couldn't open a DM with you: " + dm.why + "." };
     const r = annPost_(annBuild_(L, kind, qi), d.banner || "", str_(dm.j.id), true, d.wide === true);
     if (!r.ok && /50007|Cannot send messages/i.test(r.error || "")) return { ok: false, error: "Discord won't let the bot DM you. Turn on Direct Messages from server members for the LSPD server (Privacy Settings) and try again." };
-    return r.ok ? { ok: true, url: r.url } : { ok: false, error: "Couldn't send it: " + r.error + "." };
+    return r.ok ? { ok: true, url: r.url } : { ok: false, rate: r.rate || (/rate limit/i.test(r.error || "") ? 30 : 0), error: "Couldn't send it: " + r.error + "." };
   } else if (a === "pbDpPush") {   // the green light: queue the Data Link roster moves for these promotions
     if (!A.editor && !A.hc) return { ok: false, error: "Only High Command can push to the Data Link." };
     if (!dpKeys_().length) return { ok: false, error: "The Data Link sync isn't set up yet (make a sync key on the promotion board first)." };
@@ -7870,7 +7872,8 @@ function rqApi_(method, path, body, why) {   // why = who did it, shown as the r
   try {
     const o = { method: method, headers: { Authorization: "Bot " + tok }, muteHttpExceptions: true }; if (body) { o.contentType = "application/json"; o.payload = JSON.stringify(body); }
     if (why) o.headers["X-Audit-Log-Reason"] = encodeURIComponent(clip_(why, 160)).slice(0, 500).replace(/%[^%]{0,1}$/, "");
-    const r = botFetch_(path, o), c = r.getResponseCode(); let j = null; try { j = JSON.parse(r.getContentText()); } catch (e) {}
+    let r = botFetch_(path, o), c = r.getResponseCode(), j = null; try { j = JSON.parse(r.getContentText()); } catch (e) {}
+    if (c === 429) { const w = Math.min(8, Number(j && j.retry_after) || 2); Utilities.sleep(Math.ceil(w * 1000) + 250); r = botFetch_(path, o); c = r.getResponseCode(); j = null; try { j = JSON.parse(r.getContentText()); } catch (e) {} }   // Discord said "slow down": wait what it asks (up to 8 s) and try once more
     return { c: c, j: j, why: c >= 200 && c < 300 ? "" : Number(j && j.code) === 40333 ? "Discord's network turned the call away before checking any permissions" : c === 401 ? "Discord says the saved bot token isn't valid" : c === 429 ? "Discord is rate limiting the bot, try again in a minute" : "Discord said " + c + (j && j.message ? " (" + clip_(str_(j.message), 120) + ")" : "") };
   } catch (e) { return { c: 0, j: null, why: "Discord couldn't be reached: " + errMsg_(e) }; }
 }

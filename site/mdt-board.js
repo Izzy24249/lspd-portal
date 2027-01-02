@@ -387,7 +387,9 @@
       tst.disabled = true; tst.textContent = "SENDING…";
       let ban = ""; try { ban = BAN[annKind] || await annBanner(annKind); BAN[annKind] = ban; } catch (e) {}
       const r = await call("pbAnnTest", { kind: annKind, q: annQ, banner: ban, wide: annWide });
-      tst.disabled = false; tst.textContent = r.ok ? "✓ SENT · CHECK YOUR DISCORD DMs" : "📨 SEND A TEST TO MY DISCORD";
+      if (!r.ok && r.rate && !tst._retried) {   // Discord said slow down: count down and resend by itself, once
+        tst._retried = true; let n = Math.min(90, r.rate + 2); const tick = () => { if (!tst.isConnected) return; if (n <= 0) { tst.click(); return; } tst.textContent = "⏳ RATE LIMITED · RESENDING IN " + n-- + " s"; setTimeout(tick, 1000); }; tick(); return; }
+      tst._retried = false; tst.disabled = false; tst.textContent = r.ok ? "✓ SENT · CHECK YOUR DISCORD DMs" : "📨 SEND A TEST TO MY DISCORD";
       if (!r.ok) M().toast(r.error === "AUTH" ? "Your MDT session expired. Sign on again." : r.error || "Couldn't send it."); else setTimeout(() => { if (tst.isConnected) tst.textContent = "📨 SEND ANOTHER TEST"; }, 6000);
     };
     drawAnn();
