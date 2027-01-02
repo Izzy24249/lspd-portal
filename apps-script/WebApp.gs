@@ -21,7 +21,7 @@
  */
 
 // Bump when the website needs something new from this file. admin.html warns if this is behind.
-const BACKEND_VERSION = 230;
+const BACKEND_VERSION = 231;
 
 const PROPS_ = PropertiesService.getScriptProperties();
 const CONFIG_SHEET_ = "Portal Config";
@@ -5531,7 +5531,7 @@ function handleAdmin_(d) {
   if (a === "dpCadets") return cdScanSave_(d);
   if (a === "dpIds") return idScanSave_(d);
   if (a === "dpJobs" || a === "dpJob") return dpJobsApi_(d);
-  if (/^ob(Board|Add|Unlist|Preview|Push)$/.test(a)) return obHandle_(d);
+  if (/^ob(Board|Add|Unlist|Preview|Push|TestDm)$/.test(a)) return obHandle_(d);
   if (/^cd(Board|Scan|Apply)$/.test(a)) return cdHandle_(d);
   if (/^id(Board|Scan|Fix)$/.test(a)) return idHandle_(d);
   if (/^rq(Board|Check|Dms|Welcome|Accept|Deny)$/.test(a)) return rqHandle_(d);
@@ -7478,6 +7478,7 @@ function obHandle_(d) {
       if (!A.hc && e.by !== A.who) return { ok: false, error: "Only High Command or whoever added them can take them off the list." };
       obrSheet_().getRange(e.row, 6).setValue("returned"); obrSheet_().getRange(e.row, 10).setValue(cellSafe_("Taken off the list by " + A.who)); return { ok: true }; });
   }
+  if (a === "obTestDm") { if (!A.hc) return { ok: false, error: "Only High Command can push removals." }; return obTestDm_(acct, d); }
   if (a === "obPreview" || a === "obPush") {
     if (!A.hc) return { ok: false, error: "Only High Command can push removals." };
     if (a === "obPush") return obPush_(A, d.discord !== false);
@@ -7580,6 +7581,27 @@ function trSweep_() {
     const st = x.c === 204 || x.c === 200 ? "removed" : x.c === 404 ? "removed (not in the server)" : ""; if (!st) return;
     sh.getRange(i + 2, 7, 1, 2).setValues([[st, cellSafe_(clip_(str_(r[7]) + " · ended " + Utilities.formatDate(new Date(), PB_TZ_, "M/d/yyyy h:mm a"), 200))]]); n++; });
   return n;
+}
+// a test copy of the termination notice, DMed by the MDT bot to whoever presses the button, with the two letters attached
+function obTestDm_(acct, d) {
+  const tok = PROPS_.getProperty("BOT_TOKEN"); if (!tok) return { ok: false, error: "No MDT bot token is saved (Admin → Officer Accounts → MDT Discord bot)." };
+  const ch = rqApi_("post", "/users/@me/channels", { recipient_id: acct.id }); if (ch.c !== 200 || !ch.j) return { ok: false, error: "Couldn't open a DM with you: " + ch.why + "." };
+  const now = Math.floor(Date.now() / 1000), name = clip_(str_(d.name) || "Officer", 60);
+  const msg = { content: "You have received a disciplinary record:\n-# 🧪 TEST from the LSPD MDT: this is how the termination notice should look. It is not a real punishment.",
+    embeds: [{ title: "Disciplinary Notice", color: 0xFEE75C, description: "Hello " + name + ",\n\nThis is a notice regarding a disciplinary record on your account.",
+      fields: [{ name: "Action", value: "TERMINATION", inline: true }, { name: "Record ID", value: "`(made by LSPD Utility)`", inline: true }, { name: "Issued", value: "<t:" + now + ":F>", inline: true },
+        { name: "Reason", value: clip_(str_(d.reason) || OB_TERM_REASON_, 1000) }], footer: { text: "Preview only · LSPD MDT" } }],
+    components: [{ type: 1, components: [{ type: 2, style: 3, label: "Acknowledge", emoji: { name: "✅" }, custom_id: "mdt_test_ack", disabled: true }] }], attachments: [] };
+  const pay = {}, files = [["e1", "termination-letter.png"], ["e2", "termination-letter-page-2.png"]];
+  files.forEach((f, i) => { const b = str_(d[f[0]]).replace(/^data:[^,]*,/, ""); if (!b) return; if (b.length > 11e6) return;
+    pay["files[" + i + "]"] = Utilities.newBlob(Utilities.base64Decode(b), "image/png", f[1]); msg.attachments.push({ id: i, filename: f[1] }); });
+  pay.payload_json = JSON.stringify(msg);
+  try {
+    const r = botFetch_("/channels/" + str_(ch.j.id) + "/messages", { method: "post", headers: { Authorization: "Bot " + tok }, payload: pay }), c = r.getResponseCode();
+    if (c === 200) return { ok: true };
+    let j = null; try { j = JSON.parse(r.getContentText()); } catch (e) {}
+    return { ok: false, error: Number(j && j.code) === 50007 ? "Discord won't let the bot DM you. Turn on Direct Messages from server members for the LSPD server (Privacy Settings) and try again." : "Discord said " + c + (j && j.message ? ": " + j.message : "") + "." };
+  } catch (e) { return { ok: false, error: "Couldn't send it: " + errMsg_(e) }; }
 }
 function obDiscordApply_(done, A) {
   const res = [], until = new Date(Date.now() + OB_TERM_DAYS_ * 864e5), why = "Onboarding removal by " + A.who;

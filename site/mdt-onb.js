@@ -98,7 +98,7 @@
     return '<div class="ob-sec"><h4>4 · WHAT LSPD UTILITY DMs THEM <small>Expected, based on the bot\'s example notice. The MDT can\'t see the bot\'s DMs, so run it on a test account once to confirm.</small></h4>' +
       '<div class="ob-dm"><p>You have received a disciplinary record:</p><div class="ob-dmc"><b>Disciplinary Notice</b><p>Hello ' + esc(first) + ",</p><p>This is a notice regarding a disciplinary record on your account.</p>" +
       '<div class="ob-dmg"><div><i>Action</i>TERMINATION</div><div><i>Record ID</i><code>(made by the bot)</code></div><div><i>Issued</i>' + esc(new Date().toLocaleString("en-US", { weekday: "long", month: "long", day: "numeric", year: "numeric", hour: "numeric", minute: "2-digit" })) + "</div></div>" +
-      '<div class="ob-dmg"><div style="grid-column:1/-1"><i>Reason</i>' + esc(reason) + '</div></div></div><span class="ob-ack">✅ Acknowledge</span></div></div>';
+      '<div class="ob-dmg"><div style="grid-column:1/-1"><i>Reason</i>' + esc(reason) + '</div></div></div><span class="ob-ack">✅ Acknowledge</span></div><div class="ob-dmsend"><button type="button" class="btn ghost sm" data-obtestdm data-obname="' + esc(first) + '">📨 SEND THIS TO MY DISCORD</button><small>The MDT bot DMs you a test copy with both letters attached, so you can see it on your phone.</small></div></div>';
   }
   async function push() {
     if (!B.officers.some(o => o.entry)) return say("Nobody on the list", "Add the officers to remove first.");
@@ -140,6 +140,10 @@
   document.addEventListener("click", e => {
     const t = e.target; if (!t.closest) return;
     if (t.closest("[data-obrefresh]")) { B = null; M().draw(); return; }
+    const td = t.closest("[data-obtestdm]"); if (td) { td.disabled = true; td.textContent = "SENDING…";
+      evidence().then(ev => call("obTestDm", { name: td.dataset.obname, reason: "Failure to complete your probationary training within the allotted amount of time.", e1: ev.e1, e2: ev.e2 }))
+        .then(r => { td.disabled = false; td.textContent = r.ok ? "✓ SENT · CHECK YOUR DISCORD DMs" : "📨 SEND THIS TO MY DISCORD"; if (!r.ok) M().toast(r.error === "AUTH" ? "Your MDT session expired. Sign on again." : r.error || "Couldn't send it."); })
+        .catch(e => { td.disabled = false; td.textContent = "📨 SEND THIS TO MY DISCORD"; M().toast(e.message); }); return; }
     const cp = t.closest("[data-obcopy]"); if (cp) { M().copy(cp.dataset.obcopy, cp.dataset.oblabel); cp.classList.add("done"); setTimeout(() => cp.classList.remove("done"), 1500); return; }
     if (!document.querySelector("[data-obdrop]")) return;
     const sw = t.closest("[data-obshow]"); if (sw) { SHOW = sw.dataset.obshow; M().draw(); return; }

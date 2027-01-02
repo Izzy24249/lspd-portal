@@ -1365,3 +1365,4 @@ button.pbx-box:hover{border-color:var(--green)}
 @media (max-width:620px){.ob-ev{grid-template-columns:1fr}.ob-dmg{grid-template-columns:1fr}.ob-cp{grid-template-columns:1fr auto}.ob-cp span{grid-column:1/-1;grid-row:2;white-space:normal}.ob-dt > div{grid-template-columns:60px 1fr}.ob-dt em{grid-column:2}}
 .ob-sec .ob-chk{display:flex;gap:9px;align-items:center;font:500 13px Inter,sans-serif;letter-spacing:0;text-transform:none;color:var(--tx);margin:0}
 .ob-sec .ob-chk input{width:17px;height:17px;min-height:0;margin:0;padding:0;flex:none;accent-color:var(--cyan)}
+.ob-dmsend{display:flex;gap:10px;align-items:center;flex-wrap:wrap;margin-top:2px} .ob-dmsend small{color:#949ba4;font-size:12px;flex:1;min-width:200px}

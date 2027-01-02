@@ -2,13 +2,14 @@
 // Discord wants bots to identify themselves (User-Agent "DiscordBot (...)"), and Google Apps Script can't set that, so its bot
 // calls are refused with 403 "internal network error". The backend sends them here and this passes them on, properly labelled.
 // Nothing is stored or logged. The bot token stays in Apps Script and arrives with each call; without a valid one Discord says no.
-// Only the calls the MDT makes are passed on, and only for the LSPD server. Nothing can be deleted through here.
+// Only the calls the MDT makes are passed on, and only for the LSPD server. The one thing that can be removed is a role
+// from a member (the MDT's 14-day temp roles ending); nothing else can be deleted through here.
 const GUILD = '1176588747991699536', ID = '\\d{15,21}';
 const ALLOW = [
   ['GET', '/users/@me'], ['POST', '/users/@me/channels'], ['GET', '/oauth2/applications/@me'],
   ['GET', `/applications/${ID}/commands`], ['GET', `/applications/${ID}/guilds/${GUILD}/commands`],
   ['GET PATCH', `/channels/${ID}`], ['GET POST', `/channels/${ID}/messages`], ['GET PATCH', `/channels/${ID}/messages/${ID}`],
-  ['GET', `/guilds/${GUILD}/messages/search`], ['GET PATCH', `/guilds/${GUILD}/members/${ID}`], ['PUT', `/guilds/${GUILD}/members/${ID}/roles/${ID}`],
+  ['GET', `/guilds/${GUILD}/messages/search`], ['GET PATCH', `/guilds/${GUILD}/members/${ID}`], ['PUT DELETE', `/guilds/${GUILD}/members/${ID}/roles/${ID}`], ['GET', `/guilds/${GUILD}/roles`],
 ].map(([m, p]) => [m.split(' '), new RegExp('^' + p + '$')]);
 const say = (status, message) => new Response(JSON.stringify({ message }), { status, headers: { 'content-type': 'application/json', 'cache-control': 'no-store', 'x-lspd-relay': '1' } });
 
