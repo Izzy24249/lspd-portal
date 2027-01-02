@@ -322,7 +322,7 @@
   }
   function say(title, msg) { M().modal('<h3 style="font:700 22px Barlow Condensed,sans-serif;letter-spacing:.04em">' + esc(title) + '</h3><p style="color:var(--mute);font-size:14px;line-height:1.5">' + esc(msg) + '</p><div style="display:flex;justify-content:flex-end"><button class="btn" data-close>OK</button></div>'); }
   // ---------- the announcement the MDT bot posts: letterhead banner (with the date) + Components V2 text ----------
-  const annImg = k => new Promise((ok, bad) => { const i = new Image(); i.onload = () => ok(i); i.onerror = () => bad(new Error("Couldn't load the letterhead")); i.src = "img/ann-" + k + ".jpg?v=2"; });
+  const annImg = k => new Promise((ok, bad) => { const i = new Image(); i.onload = () => ok(i); i.onerror = () => bad(new Error("Couldn't load the letterhead")); i.src = "img/ann-" + k + ".jpg?v=3"; });
   async function annBanner(kind) {
     const im = await annImg(kind), c = document.createElement("canvas"); c.width = im.width; c.height = im.height; const g = c.getContext("2d"); g.drawImage(im, 0, 0);
     try { await document.fonts.load("600 30px Inter"); } catch (e) {}
