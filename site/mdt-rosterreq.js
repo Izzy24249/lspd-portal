@@ -32,19 +32,21 @@
     const p = PUN[q.msg], L = ((p && p.ok && p.list) || []).filter(x => /terminat|blacklist/i.test(x.what)), out = [];
     const best = no => (no && L.find(x => String(x.no).toUpperCase() === no)) || L.find(x => x.len) || L[0];
     (q.found || []).filter(x => x.sure && x.kind === "black").forEach(x => { const y = best(x.no) || {}, at = x.when || y.at || 0, days = x.days || lenOf(y.len), perm = x.perm || /perm|indef/i.test(y.len || "");
-      out.push({ k: "Blacklisted", at: at, end: perm ? 0 : y.exp || (at && days ? at + days * DAY : 0), perm: perm, days: days }); });
+      out.push({ k: "Blacklisted", at: at, end: perm ? 0 : y.exp || (at && days ? at + days * DAY : 0), perm: perm, days: days, src: x.tab + " row " + x.row }); });
     const terms = (q.found || []).filter(x => x.sure && x.kind === "term").map(x => ({ at: x.when || 0, days: x.days || WAIT })).concat(L.filter(x => /terminat/i.test(x.what)).map(x => ({ at: x.at, days: lenOf(x.len) || WAIT })));
     if (terms.length) { const t = terms.sort((a, b) => b.at - a.at)[0]; out.push({ k: "Terminated", at: t.at, end: t.at ? t.at + t.days * DAY : 0, days: t.days }); }
     if (!out.some(x => x.k === "Blacklisted")) { const b = L.find(x => /blacklist/i.test(x.what)); if (b) { const days = lenOf(b.len) || lenOf((best(b.no) || {}).len); const perm = /perm|indef/i.test(b.len || ""); out.push({ k: "Blacklisted", at: b.at, end: perm ? 0 : b.exp || (days ? b.at + days * DAY : 0), perm: perm, days: days || (b.exp ? Math.round((b.exp - b.at) / DAY) : 0) }); } }
-    out.forEach(x => { x.now = x.k === "Blacklisted" ? !x.end || x.end > Date.now() : !!x.end && x.end > Date.now(); });
+    out.forEach(x => { if (x.k === "Blacklisted" && x.perm) { x.k = "Permanent blacklist"; x.now = true; return; } x.now = x.k === "Blacklisted" ? !x.end || x.end > Date.now() : !!x.end && x.end > Date.now(); });
     return out;
   }
   function pastHTML(q) {
     return past(q).map(x => { const ago = x.at ? Math.max(0, Math.floor((Date.now() - x.at) / DAY)) : 0;
+      if (x.perm) return '<div class="rq-past perm"><b>⛔ PERMANENT BLACKLIST</b><small>' + (x.at ? "Since " + dstr(x.at) + " · " + (ago ? ago + " day" + (ago === 1 ? "" : "s") + " ago" : "today") + ". " : "") + (x.src ? esc(x.src) + ". " : "") + "They can't reapply. Deny this request.</small></div>";
       return '<div class="rq-past ' + (x.now ? "no" : x.at ? "ok" : "unk") + '"><b>' + x.k + (x.at ? " " + dstr(x.at) + " · " + (ago ? ago + " day" + (ago === 1 ? "" : "s") + " ago" : "today") : ": date not found") + "</b><small>" +
         (x.perm ? "Permanent." : !x.end ? (x.k === "Blacklisted" ? "No end date found. Check the case before you decide." : "Check when it happened before you decide.") : x.now ? (x.days + " days are up on " + dstr(x.end) + ". They can reapply then.") : "✓ More than " + x.days + " days ago. The wait ended " + dstr(x.end) + ", so they can reapply.") + "</small></div>"; }).join("");
   }
-  function barred(q) { if (q.roster) return ""; const x = past(q).find(y => y.now); return x ? x.k.toLowerCase() : ""; }
+  function barred(q) { if (q.roster) return ""; const P = past(q), x = P.find(y => y.perm) || P.find(y => y.now); return x ? (x.perm ? "permanently blacklisted" : x.k.toLowerCase()) : ""; }
+  const permOf = q => !q.roster && past(q).some(y => y.perm);
   const shut = q => barred(q) && !ed(q).force;
   function picks() {
     const used = {}, out = {}; B.items.filter(q => isOpen(q) && !q.roster && !shut(q)).forEach(q => { const c = ed(q).cs; if (c && B.open.indexOf(c) !== -1) { used[c] = 1; out[q.msg] = c; } });
@@ -54,13 +56,14 @@
   }
   function chip(q) {
     if (q.st === "left") return '<span class="pbx-chip">LEFT LSPD</span>';
+    if (isOpen(q) && permOf(q)) return '<span class="pbx-chip no rq-perm">⛔ PERM BLACKLIST</span>' + (q.st === "waiting" ? '<span class="pbx-chip warn">WAITING</span>' : "");
     return q.re ? '<span class="pbx-chip warn">DENIED EARLIER · REOPENED</span>' : q.st === "waiting" ? '<span class="pbx-chip warn">WAITING</span>' : q.st === "needscs" ? '<span class="pbx-chip info">ACCEPTED IN DISCORD · NEEDS A CALLSIGN</span>'
       : q.st === "accepted" ? '<span class="pbx-chip ok">✓ ACCEPTED' + (q.cs ? " · " + esc(q.cs) : "") + "</span>" : '<span class="pbx-chip no">✕ DENIED</span>';
   }
   // background: one line per place that was checked. Anything that couldn't be checked says so, it never reads as clear
   function flags(q) {
     const F = q.found || [], L = [], line = (c, t, d) => L.push({ c: c, t: t, d: d || "" }), sure = k => F.filter(x => x.kind === k && x.sure), like = k => F.filter(x => x.kind === k && !x.sure);
-    const show = (k, label, bad) => { sure(k).forEach(x => line(past(q).some(y => y.now && y.k === (k === "black" ? "Blacklisted" : "Terminated")) || !past(q).length ? "no" : "warn", label + ": found by Discord ID", x.tab + " row " + x.row + " · " + x.info)); if (!sure(k).length) like(k).forEach(x => line("warn", label + ": same name, different or no ID", x.tab + (x.row ? " row " + x.row : "") + " · " + x.info));
+    const show = (k, label, bad) => { if (k === "black") sure(k).filter(x => x.perm).forEach(x => line("no", "Blacklist: PERMANENT BLACKLIST (found by Discord ID)", x.tab + " row " + x.row + " · " + x.info)); sure(k).filter(x => !(k === "black" && x.perm)).forEach(x => line(past(q).some(y => y.now && y.k === (k === "black" ? "Blacklisted" : "Terminated")) || !past(q).length ? "no" : "warn", label + ": found by Discord ID", x.tab + " row " + x.row + " · " + x.info)); if (!sure(k).length) like(k).forEach(x => line("warn", label + ": same name, different or no ID", x.tab + (x.row ? " row " + x.row : "") + " · " + x.info));
       if (!sure(k).length && !like(k).length) line("ok", label + ": not found"); };
     const has = k => (B.tabs || []).some(t => t.kind === k);
     if (B.error) line("unk", "Main and Onboarding rosters: couldn't check", B.error);
@@ -80,7 +83,7 @@
   }
   function card(q, P) {
     const e = ed(q), busy = BUSY[q.msg], open = isOpen(q), cs = P[q.msg] || "", k = ' data-rqm="' + esc(q.msg) + '"' + (busy ? " disabled" : "");
-    let h = '<article class="rq-c st-' + q.st + '"><div class="rq-top"><div><b class="rq-nm">' + esc(q.name || "No name given") + "</b><small>Discord ID " + esc(q.id) + " · " + "requested " + ago(q.at) + '</small></div><div class="rq-chips">' + chip(q) + (q.dup && open ? '<span class="pbx-chip no">OLDER DUPLICATE</span>' : "") + "</div></div>";
+    let h = '<article class="rq-c st-' + q.st + (isOpen(q) && permOf(q) ? " perm" : "") + '"><div class="rq-top"><div><b class="rq-nm">' + esc(q.name || "No name given") + "</b><small>Discord ID " + esc(q.id) + " · " + "requested " + ago(q.at) + '</small></div><div class="rq-chips">' + chip(q) + (q.dup && open ? '<span class="pbx-chip no">OLDER DUPLICATE</span>' : "") + "</div></div>";
     if (q.st === "left") return h + '<ul class="rq-ul">' + (q.why || []).map(x => "<li>" + esc(x) + "</li>").join("") + '</ul><div class="rq-foot"><small>Accepted in Discord' + (q.by ? " by " + esc(q.by) : "") + (q.nickCs ? " · nickname still shows " + esc(q.nickCs) : "") + '. No callsign needed unless they come back.</small><button class="pbx-btn ghost" data-rqback' + k + ">GIVE A CALLSIGN</button></div></article>";
     if (!open) {
       h += '<div class="rq-foot"><small>' + (q.st === "accepted" ? "Accepted" : "Denied") + (q.by ? " by " + esc(q.by) : "") + (q.doneAt ? " · " + ago(q.doneAt) : "") + (q.reason ? " · " + esc(q.reason) : "") + (q.roster ? " · now " + esc(q.roster.cs + " " + q.roster.name) : "") + "</small>" +
@@ -88,7 +91,7 @@
       return h + "</article>";
     }
     h += pastHTML(q) + backHTML(q);
-    if (shut(q)) return h + '<p class="rq-note"><b>' + esc(q.name) + " is " + barred(q) + '</b>, so no callsign is set aside for them.</p><div class="rq-acts"><button class="pbx-btn rq-no big" data-rqno' + k + ">" + (busy ? "SAVING…" : "✕ DENY") + '</button><button class="pbx-btn ghost" data-rqforce' + k + ">APPROVE ANYWAY…</button></div></article>";
+    if (shut(q)) return h + '<p class="rq-note' + (permOf(q) ? " perm" : "") + '"><b>' + esc(q.name) + " is " + barred(q) + '</b>' + (permOf(q) ? ". They can't come back, so deny this request." : ", so no callsign is set aside for them.") + '</p><div class="rq-acts"><button class="pbx-btn rq-no big" data-rqno' + k + ">" + (busy ? "SAVING…" : "✕ DENY") + '</button><button class="pbx-btn ghost" data-rqforce' + k + ">APPROVE ANYWAY…</button></div></article>";
     if (q.roster) h += '<p class="rq-note">Already on the ' + esc(q.roster.tab) + " roster as <b>" + esc(q.roster.cs + " · " + q.roster.name) + "</b>, so no new callsign is needed.</p>";
     else h += '<div class="rq-form"><label>Name on the roster<input data-rqname maxlength="40" value="' + esc(e.name) + '"' + k + "></label>" +
       "<label>Callsign<select data-rqcs" + k + ">" + (B.open.length ? B.open.map(c => "<option" + (c === cs ? " selected" : "") + ">" + esc(c) + "</option>").join("") : "<option value=\"\">No open spots</option>") + "</select></label></div>" +
@@ -156,7 +159,7 @@
   }
   function deny(q) {
     const m = M().modal('<h3 class="rq-h">DENY ' + esc((q.name || "request").toUpperCase()) + '</h3><p class="rq-p">The bot DMs them its denied message with this reason. The reason also shows on the Discord post.' + (q.st === "needscs" ? " The post keeps who accepted it and adds your denial. Any roles or nickname they were already given in Discord stay until someone removes them." : "") + '</p><div class="rq-rs">' + REASONS.map(r => '<button type="button" class="pbx-btn ghost" data-rqr>' + esc(r) + "</button>").join("") + '</div><textarea id="rqWhy" maxlength="300" rows="3" placeholder="Reason" aria-label="Reason"></textarea><div class="rq-end"><button class="btn ghost" data-close>CANCEL</button><button class="btn ob-push" id="rqGo" disabled>DENY AND SEND</button></div>');
-    const w = m.querySelector("#rqWhy"), g = m.querySelector("#rqGo"), chk = () => { g.disabled = !w.value.trim(); }; w.oninput = chk; w.focus();
+    const w = m.querySelector("#rqWhy"), g = m.querySelector("#rqGo"), chk = () => { g.disabled = !w.value.trim(); }; w.oninput = chk; if (permOf(q) && !w.value) { w.value = "Permanently blacklisted from the LSPD"; chk(); } w.focus();
     m.querySelectorAll("[data-rqr]").forEach(b => b.onclick = () => { w.value = b.textContent; chk(); w.focus(); });
     g.onclick = () => { const why = w.value.trim(); m.hidden = true; BUSY[q.msg] = 1; redraw(); call("rqDeny", { msg: q.msg, reason: why }).then(r => { if (r.ok) q.reason = why; finish(q, r, r.ok && !r.notes.length ? "Request denied and DM sent" : "Request denied"); }); };
   }
