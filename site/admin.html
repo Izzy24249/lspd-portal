@@ -378,6 +378,16 @@
   body.admin .ph-kicker{font:600 11px "Barlow Condensed",sans-serif;letter-spacing:.24em;color:#8fb2ff}
   body.admin .login .sec{clip-path:polygon(0 0,calc(100% - 18px) 0,100% 18px,100% 100%,0 100%)}
   body.admin .savebar{border-radius:0;clip-path:polygon(0 0,100% 0,100% 100%,12px 100%,0 calc(100% - 12px))}
+.pr-list{display:grid;gap:8px}
+.pr-row{display:grid;grid-template-columns:170px 1fr 1fr;gap:12px;align-items:start;padding:10px 12px;border:1px solid var(--line,rgba(255,255,255,.12));border-radius:10px}
+.pr-rk b{display:block;font-size:14px} .pr-rk small{color:var(--mute,#8b98ad);font-size:12px}
+.pr-col{display:grid;gap:6px} .pr-lbl{font:700 10.5px Inter,sans-serif;letter-spacing:.12em} .pr-lbl.add{color:#5fd39a} .pr-lbl.rm{color:#ff8c98}
+.pr-chips{display:flex;gap:6px;flex-wrap:wrap;align-items:center;min-height:26px}
+.pr-chip{display:inline-flex;gap:6px;align-items:center;padding:3px 4px 3px 9px;border-radius:999px;font-size:12.5px;font-weight:600}
+.pr-chip.add{background:rgba(56,211,159,.14);color:#c9f7e2} .pr-chip.remove{background:rgba(255,93,108,.14);color:#ffd0d5}
+.pr-chip i{width:9px;height:9px;border-radius:50%;flex:none} .pr-chip button{border:0;background:rgba(0,0,0,.25);color:inherit;border-radius:50%;width:18px;height:18px;line-height:16px;padding:0;cursor:pointer;font-size:13px}
+.pr-add{max-width:100%;font-size:12.5px;padding:5px 8px}
+@media (max-width:760px){.pr-row{grid-template-columns:1fr}}
 </style>
 </head>
 <body class="admin">
@@ -1885,7 +1895,51 @@ function pageDiscord(page) {
   if (!["owner", "admin"].includes(ME.role)) { page.append(h("div", { class: "sec empty-note", text: "Only an owner or admin can manage this page." })); return; }
   page.append(dutySec());
   if (BACKEND_HAVE < 87) { page.append(h("div", { class: "sec empty-note", text: "Paste the new WebApp.gs (version 87 or newer) and deploy a new version for the role map and roster audit." })); return; }
-  page.append(roleMapSec(), auditSec());
+  page.append(BACKEND_HAVE >= 233 ? promoRolesSec() : h("div", { class: "sec empty-note", text: "Paste WebApp.gs version 233+ and deploy a new version for Promotion roles." }), roleMapSec(), auditSec());
+}
+/* ---------------- PROMOTION ROLES: which Discord roles go on and come off for each rank (used by the promotion push) ---------------- */
+function promoRolesSec() {
+  const sec = h("div", { class: "sec", style: "display:grid;gap:12px" }, h("h3", { text: "Promotion roles" }), h("div", { class: "help", text: "Loading the server's roles…" }));
+  const draw = r => {
+    sec.innerHTML = "";
+    const byId = {}; (r.roles || []).forEach(x => byId[x.id] = x);
+    const cfg = JSON.parse(JSON.stringify(r.cfg || {}));
+    const hex = c => c ? "#" + c.toString(16).padStart(6, "0") : "#99aab5";
+    const chip = (id, kind, i) => { const x = byId[id]; return h("span", { class: "pr-chip " + kind, title: id },
+      h("i", { style: "background:" + hex(x && x.color) }), h("span", { text: x ? x.name : "Unknown role " + id }),
+      h("button", { type: "button", title: "Take this off the list", onclick: () => { cfg[i][kind].splice(cfg[i][kind].indexOf(id), 1); redraw(); } }, "×")); };
+    const picker = (i, kind) => { const sel = h("select", { class: "pr-add" }, h("option", { value: "", text: kind === "add" ? "+ add a role to give…" : "+ add a role to take off…" }),
+        ...(r.roles || []).filter(x => !x.managed).map(x => h("option", { value: x.id, text: x.name })));
+      sel.onchange = () => { if (!sel.value) return; cfg[i] = cfg[i] || { add: [], remove: [] }; cfg[i].add = cfg[i].add || []; cfg[i].remove = cfg[i].remove || [];
+        const other = kind === "add" ? "remove" : "add"; cfg[i][other] = cfg[i][other].filter(y => y !== sel.value);
+        if (cfg[i][kind].indexOf(sel.value) === -1) cfg[i][kind].push(sel.value); redraw(); };
+      return sel; };
+    const body = h("div", { class: "pr-list" });
+    const redraw = () => {
+      body.innerHTML = "";
+      r.ranks.forEach((name, i) => {
+        const c = cfg[i] = cfg[i] || { add: [], remove: [] }; c.add = c.add || []; c.remove = c.remove || [];
+        const fromMap = (r.mapped[i] || []).filter(id => c.add.indexOf(id) === -1);
+        body.append(h("div", { class: "pr-row" },
+          h("div", { class: "pr-rk" }, h("b", { text: name }), h("small", { text: (r.abbr[i] || "") + (i === 0 ? " · hired (the push never promotes to this)" : " · promoted to") })),
+          h("div", { class: "pr-col" }, h("small", { class: "pr-lbl add", text: "GIVE" }), h("div", { class: "pr-chips" }, ...c.add.map(id => chip(id, "add", i)),
+              !c.add.length && fromMap.length ? h("span", { class: "help", style: "margin:0", text: "Using the Role map: " + fromMap.map(id => byId[id] ? "@" + byId[id].name : id).join(", ") }) : "",
+              !c.add.length && !fromMap.length ? h("span", { class: "help", style: "margin:0;color:var(--amber,#e8b54a)", text: "Nothing set" }) : ""), picker(i, "add")),
+          h("div", { class: "pr-col" }, h("small", { class: "pr-lbl rm", text: "TAKE OFF" }), h("div", { class: "pr-chips" }, ...c.remove.map(id => chip(id, "remove", i)),
+              !c.remove.length ? h("span", { class: "help", style: "margin:0", text: "Only the other ranks' roles" }) : ""), picker(i, "remove"))));
+      });
+    };
+    redraw();
+    const save = h("button", { class: "btn primary sm", onclick: async () => { save.disabled = true;
+      try { const res = await api("promoRolesSave", { cfg: cfg }); toast("Promotion roles saved.", "ok"); r.cfg = res.cfg; draw(r); } catch (x) { toast(x.message, "bad"); save.disabled = false; } } }, "Save promotion roles");
+    sec.append(h("h3", { text: "Promotion roles" }),
+      h("p", { class: "help", text: "When High Command pushes promotions, the MDT bot gives each officer the GIVE roles of their new rank and takes off the TAKE OFF roles (only the ones they have). It also always takes off the rank roles of every other rank from the Role map below, so old rank roles never pile up. A rank with nothing in GIVE uses its Role map role." }),
+      !r.hasToken ? h("div", { class: "help", style: "color:var(--amber,#e8b54a)", text: "No MDT bot token is saved, so the role names can't be loaded. Save it in Officer Accounts → MDT Discord bot." }) :
+        !(r.roles || []).length ? h("div", { class: "help", style: "color:var(--amber,#e8b54a)", text: "Couldn't load the server's roles" + (r.why ? ": " + r.why : "") + "." }) : "",
+      body, h("div", { style: "display:flex;gap:8px;flex-wrap:wrap" }, save));
+  };
+  api("promoRolesAdmin", {}).then(draw).catch(e => { sec.lastChild.textContent = e.message; });
+  return sec;
 }
 function roleMapSec() {
   const sec = h("div", { class: "sec", style: "display:grid;gap:12px" }, h("h3", { text: "Discord roles" }), h("div", { class: "help", text: "Loading…" }));

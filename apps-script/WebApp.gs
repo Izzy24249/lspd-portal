@@ -21,7 +21,7 @@
  */
 
 // Bump when the website needs something new from this file. admin.html warns if this is behind.
-const BACKEND_VERSION = 232;
+const BACKEND_VERSION = 233;
 
 const PROPS_ = PropertiesService.getScriptProperties();
 const CONFIG_SHEET_ = "Portal Config";
@@ -5781,6 +5781,20 @@ function handleAdmin_(d) {
       return { ok: true, id: id, questions: qs.length };
     }
     case "roleMapAdmin": if (["owner", "admin"].indexOf(me.role) === -1) throw new Error("Only an owner or admin can see this."); return { ok: true, roles: roleSuggest_(), ranks: RANKS_, tabs: divTabs_(), connected: Object.keys(dmemAll_()).length };
+    case "promoRolesAdmin": {
+      if (["owner", "admin"].indexOf(me.role) === -1) throw new Error("Only an owner or admin can see this.");
+      const out = { ok: true, ranks: RANKS_, abbr: PB_ABBR_, cfg: pbPromoRoles_(), roles: [], mapped: pbRankRoles_().byRank, hasToken: !!PROPS_.getProperty("BOT_TOKEN") };
+      if (out.hasToken) { const g = rqApi_("get", "/guilds/" + RQ_GUILD_ + "/roles"); if (g.c === 200 && g.j) out.roles = g.j.filter(r => str_(r.id) !== RQ_GUILD_).sort((a, b) => (b.position || 0) - (a.position || 0))
+        .map(r => ({ id: str_(r.id), name: str_(r.name), color: Number(r.color) || 0, managed: !!r.managed })); else out.why = g.why; }
+      return out;
+    }
+    case "promoRolesSave": {
+      if (["owner", "admin"].indexOf(me.role) === -1) throw new Error("Only an owner or admin can change this.");
+      const inp = d.cfg || {}, out = {}, ids = L => (Array.isArray(L) ? L : []).map(str_).filter(x => /^\d{15,21}$/.test(x)).filter((x, i, a) => a.indexOf(x) === i).slice(0, 25);
+      Object.keys(inp).forEach(k => { const i = Number(k); if (!(i >= 0 && i < RANKS_.length)) return; const a = ids((inp[k] || {}).add), r = ids((inp[k] || {}).remove).filter(x => a.indexOf(x) === -1); if (a.length || r.length) out[i] = { add: a, remove: r }; });
+      PROPS_.setProperty("PROMO_ROLES", JSON.stringify(out)); logAdmin_(me.username, "promotion roles", Object.keys(out).length + " ranks set");
+      return { ok: true, cfg: out };
+    }
     case "roleMapSave": {
       if (["owner", "admin"].indexOf(me.role) === -1) throw new Error("Only an owner or admin can change this.");
       const inMap = d.map || {}, out = {}, tabs = divTabs_();
@@ -6877,33 +6891,42 @@ function pbRankRoles_() {   // { rankIdx: [roleId, …] } and { roleId: rankIdx 
   Object.keys(map).forEach(r => { if (map[r] && map[r].kind === "rank" && map[r].rank != null) { const k = Number(map[r].rank); (byRank[k] = byRank[k] || []).push(r); rankOf[r] = k; } });
   return { byRank: byRank, rankOf: rankOf };
 }
+// Admin -> Discord -> Promotion roles: { rankIdx: { add: [roleId], remove: [roleId] } } for "promoted TO this rank".
+// No roles set for a rank = the Role map's rank role. Other ranks' roles from the Role map always come off.
+function pbPromoRoles_() { try { return JSON.parse(PROPS_.getProperty("PROMO_ROLES") || "{}") || {}; } catch (e) { return {}; } }
+function pbRolesFor_(toIdx, held, RR, PR) {
+  const c = PR[toIdx] || {}, add = (c.add && c.add.length ? c.add : RR.byRank[toIdx] || []).slice();
+  const rm = held.filter(r => add.indexOf(r) === -1 && ((c.remove || []).indexOf(r) !== -1 || (RR.rankOf[r] != null && RR.rankOf[r] !== toIdx)));
+  return { add: add, remove: rm, custom: !!(c.add && c.add.length) };
+}
 function pbDiscordPlan_(plan) {
   if (!PROPS_.getProperty("BOT_TOKEN")) return { ok: false, why: "no MDT bot token is saved", people: [] };
-  const RR = pbRankRoles_(), names = {}, out = { ok: true, people: [], mapped: Object.keys(RR.rankOf).length };
+  const RR = pbRankRoles_(), PR = pbPromoRoles_(), names = {}, out = { ok: true, people: [], mapped: Object.keys(RR.rankOf).length + Object.keys(PR).length };
   const gr = rqApi_("get", "/guilds/" + RQ_GUILD_ + "/roles"); if (gr.c === 200 && gr.j) gr.j.forEach(r => names[str_(r.id)] = str_(r.name));
   const nm = id => names[id] ? "@" + names[id] : id;
   plan.forEach(p => {
-    const toIdx = rankIndex_(p.to), x = { id: p.id, officer: p.officer, from: p.from, to: p.to, nick: pbNick_(pbTodo_(p).nick, p), add: (RR.byRank[toIdx] || []).map(r => ({ id: r, name: nm(r) })), remove: [] };
-    if (!x.add.length) x.warn = "No Discord role is set for " + p.to + " (Admin → Discord → Role map).";
+    const toIdx = rankIndex_(p.to), base = pbRolesFor_(toIdx, [], RR, PR), x = { id: p.id, officer: p.officer, from: p.from, to: p.to, nick: pbNick_(pbTodo_(p).nick, p), add: base.add.map(r => ({ id: r, name: nm(r) })), remove: [] };
+    if (!x.add.length) x.warn = "No roles are set for " + p.to + " (Admin → Discord → Promotion roles).";
     const m = rqApi_("get", "/guilds/" + RQ_GUILD_ + "/members/" + p.id);
     if (m.c === 404) x.skip = "not in the Discord server"; else if (m.c !== 200) x.skip = m.why;
     else { const R = (m.j.roles || []).map(String); x.cur = str_(m.j.nick || (m.j.user && (m.j.user.global_name || m.j.user.username)) || "");
-      x.remove = R.filter(r => RR.rankOf[r] != null && RR.rankOf[r] !== toIdx).map(r => ({ id: r, name: nm(r) }));
+      x.remove = pbRolesFor_(toIdx, R, RR, PR).remove.map(r => ({ id: r, name: nm(r) }));
       x.add.forEach(a => { if (R.indexOf(a.id) !== -1) a.has = true; }); }
     out.people.push(x);
   });
   return out;
 }
 function pbDiscordApply_(done, A) {
-  const RR = pbRankRoles_(), why = "Promotion pushed by " + A.who, res = [];
+  const RR = pbRankRoles_(), PR = pbPromoRoles_(), why = "Promotion pushed by " + A.who, res = [];
   done.forEach(p => {
     const toIdx = rankIndex_(p.to), x = { id: p.id, officer: p.officer, nick: pbNick_(pbTodo_(p).nick, p), notes: [], removed: 0, added: 0 };
     const m = rqApi_("get", "/guilds/" + RQ_GUILD_ + "/members/" + p.id);
     if (m.c !== 200) { x.notes.push(m.c === 404 ? "not in the Discord server" : m.why); res.push(x); return; }
     const R = (m.j.roles || []).map(String);
     const nk = rqApi_("patch", "/guilds/" + RQ_GUILD_ + "/members/" + p.id, { nick: x.nick }, why); x.nickOk = nk.c === 200 || nk.c === 204; if (!x.nickOk) x.notes.push("nickname: " + nk.why);
-    R.filter(r => RR.rankOf[r] != null && RR.rankOf[r] !== toIdx).forEach(r => { const q = rqApi_("delete", "/guilds/" + RQ_GUILD_ + "/members/" + p.id + "/roles/" + r, null, why); if (q.c === 204 || q.c === 200) x.removed++; else x.notes.push("remove role: " + q.why); });
-    const add = RR.byRank[toIdx] || []; if (!add.length) x.notes.push("no role is set for " + p.to + " in the role map");
+    const RF = pbRolesFor_(toIdx, R, RR, PR);
+    RF.remove.forEach(r => { const q = rqApi_("delete", "/guilds/" + RQ_GUILD_ + "/members/" + p.id + "/roles/" + r, null, why); if (q.c === 204 || q.c === 200) x.removed++; else x.notes.push("remove role: " + q.why); });
+    const add = RF.add; if (!add.length) x.notes.push("no roles are set for " + p.to + " in Promotion roles");
     add.forEach(r => { if (R.indexOf(r) !== -1) { x.added++; return; } const q = rqApi_("put", "/guilds/" + RQ_GUILD_ + "/members/" + p.id + "/roles/" + r, null, why); if (q.c === 204 || q.c === 200) x.added++; else x.notes.push("add role: " + q.why); });
     x.ok = x.nickOk && add.length > 0 && !x.notes.length; res.push(x); Utilities.sleep(250);
   });
