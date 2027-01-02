@@ -365,7 +365,7 @@
     const annSec = A0 ? '<div class="ob-sec"><h4>ANNOUNCEMENT <small>Posted by the MDT bot in <b>#promotions</b> after the nicknames change, so every @mention shows the new name tag. Picked for you: ' + (A0.kind === "prob" ? "only PO → PO II, so the Probationary Move Up." : "more than one rank, so the Friday Promotion.") + "</small></h4>" +
         (A0.bot ? "" : '<p class="ob-bad">⚠ No MDT bot token is saved, so it can\'t post.</p>') +
         '<div class="pbx-annk">' + [["fri", "Friday Promotion"], ["prob", "Probationary Move Up"], ["none", "Don't post"]].filter(x => x[0] !== "prob" || A0.prob).map(x => '<label><input type="radio" name="pbAnnK" value="' + x[0] + '"' + (x[0] === annKind ? " checked" : "") + "> " + x[1] + "</label>").join("") +
-        '<button type="button" class="pbx-btn ghost" id="pbAnnQ">↻ NEW QUOTE</button></div><div class="pbx-annp" id="pbAnnP"><div class="boot"><i></i>BUILDING THE PREVIEW…</div></div></div>' : "";
+        '<button type="button" class="pbx-btn ghost" id="pbAnnQ">↻ NEW QUOTE</button><button type="button" class="pbx-btn ghost" id="pbAnnT">📨 SEND A TEST TO MY DISCORD</button></div><div class="pbx-annp" id="pbAnnP"><div class="boot"><i></i>BUILDING THE PREVIEW…</div></div></div>' : "";
     const m = M().modal('<h3 style="font:700 24px Barlow Condensed,sans-serif;letter-spacing:.05em">🎖️ PUSH PROMOTIONS · PREVIEW</h3><p style="color:var(--mute);font-size:13px;margin-top:-4px">Nothing happens until you press CONFIRM.</p>' +
       '<p style="color:var(--mute);font-size:13.5px">Each officer moves to the first open slot of their new rank on the <b>LSPD Personnel Roster</b>, highest ranks first. Their old row\'s name, Discord ID and date are cleared, and time in grade starts today. New PO IIs come off the <b>Onboarding Roster</b>, and their onboarding row is reset (Status to Good, Training Status to BPA Needed).</p>' +
       '<div class="pbx-plan">' + pv.plan.map(p => '<div class="' + (p.error ? "bad" : "") + '"><b>' + esc(p.officer.replace(/^.*\|\s*/, "")) + "</b><span>" + esc(p.from) + " → " + esc(p.to) + "</span>" +
@@ -374,7 +374,7 @@
     m.classList.add("ob-wide");
     const BAN = {};
     const drawAnn = async () => { const box = m.querySelector("#pbAnnP"); if (!box || !A0) return;
-      const qb = m.querySelector("#pbAnnQ"); if (qb) qb.hidden = annKind === "none";
+      const qb = m.querySelector("#pbAnnQ"); if (qb) qb.hidden = annKind === "none"; const tb = m.querySelector("#pbAnnT"); if (tb) tb.hidden = annKind === "none" || !A0.bot;
       if (annKind === "none") { box.innerHTML = '<p class="ob-p">Nothing will be posted. You can still copy the announcement from the board afterwards.</p>'; return; }
       const built = JSON.parse(JSON.stringify(A0[annKind] || A0.fri)), Q = A0.quotes[annQ] || ["", ""];
       built.msgs.forEach(mm => mm[0].components.forEach(c => { if (c.type === 10 && /^> \*\*/.test(c.content)) c.content = "> **" + Q[0] + "**" + (Q[1] ? "\n> *" + Q[1] + "*" : ""); }));
@@ -382,6 +382,13 @@
       box.innerHTML = annPreview(built, BAN[annKind], names); };
     m.querySelectorAll('input[name="pbAnnK"]').forEach(r => r.onchange = () => { annKind = r.value; drawAnn(); });
     const nq = m.querySelector("#pbAnnQ"); if (nq) nq.onclick = () => { annQ = (annQ + 1 + Math.floor(Math.random() * (A0.quotes.length - 1))) % A0.quotes.length; drawAnn(); };
+    const tst = m.querySelector("#pbAnnT"); if (tst) tst.onclick = async () => {
+      tst.disabled = true; tst.textContent = "SENDING…";
+      let ban = ""; try { ban = BAN[annKind] || await annBanner(annKind); BAN[annKind] = ban; } catch (e) {}
+      const r = await call("pbAnnTest", { kind: annKind, q: annQ, banner: ban });
+      tst.disabled = false; tst.textContent = r.ok ? "✓ SENT · CHECK YOUR DISCORD DMs" : "📨 SEND A TEST TO MY DISCORD";
+      if (!r.ok) M().toast(r.error === "AUTH" ? "Your MDT session expired. Sign on again." : r.error || "Couldn't send it."); else setTimeout(() => { if (tst.isConnected) tst.textContent = "📨 SEND ANOTHER TEST"; }, 6000);
+    };
     drawAnn();
     const b = m.querySelector("#pbGo"); if (!b) return;
     b.onclick = async () => {

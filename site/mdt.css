@@ -1393,7 +1393,7 @@ button.pbx-box:hover{border-color:var(--green)}
 @media (max-width:860px){.pbp-steps{grid-template-columns:1fr}}
 /* promotion announcement preview (looks like the Discord post) */
 .pbx-annk{display:flex;gap:14px;align-items:center;flex-wrap:wrap;font-size:13px} .pbx-annk label{display:flex;gap:6px;align-items:center;cursor:pointer;text-transform:none;letter-spacing:0;font:500 13px Inter,sans-serif;color:var(--tx);margin:0}
-.pbx-annk input{width:15px;height:15px;min-height:0;margin:0;accent-color:var(--cyan)} .pbx-annk .pbx-btn{margin-left:auto}
+.pbx-annk input{width:15px;height:15px;min-height:0;margin:0;accent-color:var(--cyan)} .pbx-annk #pbAnnQ{margin-left:auto}
 .pbx-annp{background:#313338;border-radius:10px;padding:12px;display:grid;gap:8px;max-height:60vh;overflow:auto}
 .dm-card{background:#2b2d31;border-left:4px solid #1f3a6e;border-radius:8px;padding:14px;display:grid;gap:10px;color:#dbdee1;font:15px/1.4 "gg sans","Noto Sans",Inter,Arial,sans-serif}
 .dm-ban{width:100%;border-radius:6px;display:block} .dm-sep{height:1px;background:#3f4147}

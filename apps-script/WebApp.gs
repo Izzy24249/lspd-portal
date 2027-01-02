@@ -21,7 +21,7 @@
  */
 
 // Bump when the website needs something new from this file. admin.html warns if this is behind.
-const BACKEND_VERSION = 237;
+const BACKEND_VERSION = 238;
 
 const PROPS_ = PropertiesService.getScriptProperties();
 const CONFIG_SHEET_ = "Portal Config";
@@ -5525,7 +5525,7 @@ function handleAdmin_(d) {
   if (a === "acctVoice") return voiceForDevice_(d);
   if (a === "officerHome") return officerHome_(d);
   if (a === "promoBoard" || a === "promoCheck") return promoTrack_(d);
-  if (/^pb(Board|Nominate|Remove|Approve|Check|Rules|DiscordDone|DpPush|DpRetry|Preview|Push|SyncKey|SyncKeys|SyncRevoke|PunRefresh)$/.test(a)) return pbHandle_(d);
+  if (/^pb(Board|Nominate|Remove|Approve|Check|Rules|DiscordDone|DpPush|AnnTest|DpRetry|Preview|Push|SyncKey|SyncKeys|SyncRevoke|PunRefresh)$/.test(a)) return pbHandle_(d);
   if (a === "dpSync") return dpSync_(d);
   if (a === "rbReport") return rbReport_(d);
   if (a === "dpCadets") return cdScanSave_(d);
@@ -6999,23 +6999,25 @@ function annBuild_(list, kind, qi) {
   cur = cur.concat(foot); msgs.push(cur);
   return { msgs: msgs.map(m => [{ type: 17, accent_color: 0x1F3A6E, components: m }]), users: list.map(o => o.id).filter(Boolean) };
 }
-function annPost_(built, bannerB64) {
+function annPost_(built, bannerB64, ch, test) {
   const tok = PROPS_.getProperty("BOT_TOKEN"); if (!tok) return { ok: false, error: "no MDT bot token is saved" };
-  const am = { parse: [], users: built.users.slice(0, 100), roles: [ANN_ROLE_] }; let first = "";
+  ch = ch || ANN_CH_;
+  const am = test ? { parse: [] } : { parse: [], users: built.users.slice(0, 100), roles: [ANN_ROLE_] }; let first = "";
+  if (test) built.msgs[0][0].components.splice(1, 0, { type: 10, content: "-# 🧪 TEST COPY: only you got this, and nobody was pinged. The real post goes to #promotions when you push." });
   for (let i = 0; i < built.msgs.length; i++) {
     const body = { flags: 32768, components: built.msgs[i], allowed_mentions: am };
     let c, txt;
     if (i === 0 && bannerB64) {
       body.attachments = [{ id: 0, filename: "promotion-banner.jpg" }];
-      const r = botFetch_("/channels/" + ANN_CH_ + "/messages", { method: "post", headers: { Authorization: "Bot " + tok }, payload: { payload_json: JSON.stringify(body), "files[0]": Utilities.newBlob(Utilities.base64Decode(str_(bannerB64).replace(/^data:[^,]*,/, "")), "image/jpeg", "promotion-banner.jpg") } });
+      const r = botFetch_("/channels/" + ch + "/messages", { method: "post", headers: { Authorization: "Bot " + tok }, payload: { payload_json: JSON.stringify(body), "files[0]": Utilities.newBlob(Utilities.base64Decode(str_(bannerB64).replace(/^data:[^,]*,/, "")), "image/jpeg", "promotion-banner.jpg") } });
       c = r.getResponseCode(); txt = r.getContentText();
     } else {
       if (i === 0) built.msgs[0][0].components = built.msgs[0][0].components.filter(x => x.type !== 12);
-      const r = rqApi_("post", "/channels/" + ANN_CH_ + "/messages", body); c = r.c; txt = JSON.stringify(r.j || {}); if (c !== 200) return { ok: false, error: r.why, url: first };
+      const r = rqApi_("post", "/channels/" + ch + "/messages", body); c = r.c; txt = JSON.stringify(r.j || {}); if (c !== 200) return { ok: false, error: r.why, url: first };
     }
     let j = null; try { j = JSON.parse(txt); } catch (e) {}
     if (c !== 200) return { ok: false, error: "Discord said " + c + (j && j.message ? ": " + j.message : ""), url: first };
-    if (!first && j && j.id) first = "https://discord.com/channels/" + RQ_GUILD_ + "/" + ANN_CH_ + "/" + j.id;
+    if (!first && j && j.id) first = "https://discord.com/channels/" + (test ? "@me" : RQ_GUILD_) + "/" + ch + "/" + j.id;
     Utilities.sleep(400);
   }
   return { ok: true, url: first };
@@ -7090,6 +7092,16 @@ function pbHandle_(d) {
     return withLock_(() => { const e = pbEntries_().find(x => x.entry === str_(d.entry)); if (e) pbSheet_().getRange(e.row, 17).setValue(d.on === false ? "" : cellSafe_("Done by " + A.who));
       const job = !e ? null : d.on === false ? dpJobPub_(dpJobsAll_().find(x => x.id === e.entry)) : dpJobAdd_(e, A.who);   // Discord finished by hand -> the Data Link move starts; un-ticking never cancels one
       return { ok: true, dpJob: job }; });
+  } else if (a === "pbAnnTest") {   // DM the announcement, exactly as it would post, to whoever asks (High Command)
+    if (!A.hc && !A.editor) return { ok: false, error: "Only High Command can do this." };
+    if (!PROPS_.getProperty("BOT_TOKEN")) return { ok: false, error: "No MDT bot token is saved (Admin → Officer Accounts → MDT Discord bot)." };
+    const P = pbPlan_(); if (!P.ok) return P;
+    const L = P.plan.filter(p => !p.error).map(p => ({ fromIdx: rankIndex_(p.from), oldCs: p.oldCs, officer: p.officer, id: p.id })); if (!L.length) return { ok: false, error: "Nobody is ready to push, so there's nothing to show." };
+    const qi = Number(d.q) >= 0 && Number(d.q) < ANN_QUOTES_.length ? Number(d.q) : 0, kind = d.kind === "prob" && L.some(o => o.fromIdx === 0) ? "prob" : "fri";
+    const dm = rqApi_("post", "/users/@me/channels", { recipient_id: acct.id }); if (dm.c !== 200 || !dm.j) return { ok: false, error: "Couldn't open a DM with you: " + dm.why + "." };
+    const r = annPost_(annBuild_(L, kind, qi), d.banner || "", str_(dm.j.id), true);
+    if (!r.ok && /50007|Cannot send messages/i.test(r.error || "")) return { ok: false, error: "Discord won't let the bot DM you. Turn on Direct Messages from server members for the LSPD server (Privacy Settings) and try again." };
+    return r.ok ? { ok: true, url: r.url } : { ok: false, error: "Couldn't send it: " + r.error + "." };
   } else if (a === "pbDpPush") {   // the green light: queue the Data Link roster moves for these promotions
     if (!A.editor && !A.hc) return { ok: false, error: "Only High Command can push to the Data Link." };
     if (!dpKeys_().length) return { ok: false, error: "The Data Link sync isn't set up yet (make a sync key on the promotion board first)." };
