@@ -308,24 +308,35 @@
     const pv = await call("pbPreview");
     if (pb) { pb.disabled = false; M().draw(); }
     if (!pv.ok) return say("Couldn't plan the push", pv.error === "AUTH" ? "Your MDT session expired. Sign on again and retry." : pv.error || "No answer from the server. If you just updated WebApp.gs, check that you deployed a new version.");
-    const ok = pv.plan.filter(p => !p.error);
-    const m = M().modal('<h3 style="font:700 24px Barlow Condensed,sans-serif;letter-spacing:.05em">🎖️ PUSH PROMOTIONS</h3>' +
+    const ok = pv.plan.filter(p => !p.error), D = pv.discord || { ok: false, why: "this needs WebApp.gs version 232", people: [] };
+    const rl = L => L.map(x => '<span class="' + (x.has ? "has" : "") + '">' + esc(x.name) + "</span>").join("");
+    const dsc = D.ok ? '<div class="ob-sec"><h4>DISCORD (THE MDT BOT DOES THIS) <small>New nickname, old rank role off, new rank role on. Rank roles come from Admin → Discord → Role map.</small></h4>' +
+        (!D.mapped ? '<p class="ob-bad">⚠ No rank roles are set in Admin → Discord → Role map yet, so only the nicknames can change.</p>' : "") +
+        '<div class="pbx-dsc">' + D.people.map(x => '<div class="' + (x.skip ? "bad" : x.warn ? "warn" : "") + '"><b>' + esc(x.officer.replace(/^.*\|\s*/, "")) + "</b>" +
+          (x.skip ? "<span>✕ " + esc(x.skip) + "</span>" : "<span>" + esc(x.cur || "(no nickname)") + " <i>→</i> <b>" + esc(x.nick) + "</b></span>" +
+          '<div class="pbx-dr">' + (x.remove.length ? '<span class="rm">− ' + rl(x.remove) + "</span>" : "") + (x.add.length ? '<span class="ad">+ ' + rl(x.add) + "</span>" : "") + "</div>" + (x.warn ? "<em>⚠ " + esc(x.warn) + "</em>" : "")) + "</div>").join("") + "</div>" +
+        '<label class="ob-chk"><input type="checkbox" id="pbDisc" checked> Change the nicknames and rank roles</label></div>'
+      : '<div class="ob-sec"><h4>DISCORD</h4><p class="ob-bad">⚠ Nicknames and roles can\'t be done from here: ' + esc(D.why || "") + ". Use the to-do list under the board after the push.</p></div>";
+    const m = M().modal('<h3 style="font:700 24px Barlow Condensed,sans-serif;letter-spacing:.05em">🎖️ PUSH PROMOTIONS · PREVIEW</h3><p style="color:var(--mute);font-size:13px;margin-top:-4px">Nothing happens until you press CONFIRM.</p>' +
       '<p style="color:var(--mute);font-size:13.5px">Each officer moves to the first open slot of their new rank on the <b>LSPD Personnel Roster</b>, highest ranks first. Their old row\'s name, Discord ID and date are cleared, and time in grade starts today. New PO IIs come off the <b>Onboarding Roster</b>, and their onboarding row is reset (Status to Good, Training Status to BPA Needed).</p>' +
       '<div class="pbx-plan">' + pv.plan.map(p => '<div class="' + (p.error ? "bad" : "") + '"><b>' + esc(p.officer.replace(/^.*\|\s*/, "")) + "</b><span>" + esc(p.from) + " → " + esc(p.to) + "</span>" +
-        (p.error ? "<em>✕ " + esc(p.error) + "</em>" : "<em>" + esc(p.oldCs || "—") + " → <b>" + esc(p.newCs) + "</b> · row " + p.toRow + (p.onb ? " · from the Onboarding roster" : "") + "</em>") + "</div>").join("") + "</div>" +
+        (p.error ? "<em>✕ " + esc(p.error) + "</em>" : "<em>" + esc(p.oldCs || "—") + " → <b>" + esc(p.newCs) + "</b> · row " + p.toRow + (p.onb ? " · from the Onboarding roster" : "") + "</em>") + "</div>").join("") + "</div>" + dsc +
       '<div style="display:flex;gap:10px;justify-content:flex-end;flex-wrap:wrap"><button class="btn ghost" data-close>CANCEL</button><button class="btn pbx-push" id="pbGo"' + (ok.length ? "" : " disabled") + ">CONFIRM " + ok.length + " PROMOTION" + (ok.length === 1 ? "" : "S") + "</button></div>");
+    m.classList.add("ob-wide");
     const b = m.querySelector("#pbGo"); if (!b) return;
     b.onclick = async () => {
       b.disabled = true; b.textContent = "UPDATING THE ROSTER…";
-      const r = await call("pbPush");
+      const dc = m.querySelector("#pbDisc"); if (dc && dc.checked) b.textContent = "UPDATING THE ROSTER AND DISCORD…";
+      const r = await call("pbPush", { discord: !!(dc && dc.checked) });
       if (!r.ok) return say("The push didn't go through", (r.error === "AUTH" ? "Your MDT session expired. Sign on again and retry." : r.error || "No answer from the server.") + " Nothing was changed on the roster unless it says otherwise.");
       // show it right away: the promoted officers leave the board and land in "Recent promotions"; a fresh board loads behind
-      (r.done || []).forEach(p => { B.officers = B.officers.filter(o => o.id !== p.id); B.recent = [{ entry: p.entry, officer: p.officer, from: p.from, to: p.to, at: p.at || Date.now(), oldCs: p.oldCs, newCs: p.newCs, discord: "", todo: p.todo }].concat(B.recent || []); });
+      (r.done || []).forEach(p => { B.officers = B.officers.filter(o => o.id !== p.id); B.recent = [{ entry: p.entry, officer: p.officer, from: p.from, to: p.to, at: p.at || Date.now(), oldCs: p.oldCs, newCs: p.newCs, discord: p.discordDone ? "Done by the MDT bot" : "", todo: p.todo }].concat(B.recent || []); });
       if (!r.officers) call("pbBoard").then(x => { if (x.ok) M().draw(); });
       m.querySelector(".md-box").innerHTML = '<div class="pbx-done"><span>🎖️</span><h3>' + r.pushed + " PROMOTION" + (r.pushed === 1 ? "" : "S") + " PUSHED</h3><p>The roster is updated." + (r.warning ? "<br><b style=\"color:var(--amber)\">" + esc(r.warning) + "</b>" : "") + "</p>" +
         ((r.done || []).length ? '<div class="pbx-plan">' + r.done.map(p => '<div><b>' + esc(p.officer.replace(/^.*\|\s*/, "")) + "</b><span>" + esc(p.from) + " → " + esc(p.to) + "</span><em>" + esc(p.oldCs || "—") + " → <b>" + esc(p.newCs || "—") + "</b></em></div>").join("") + "</div>" : "") +
         ((r.skipped || []).length ? '<div class="pbx-plan">' + r.skipped.map(s => '<div class="bad"><b>' + esc(s.officer) + "</b><em>✕ " + esc(s.error) + "</em></div>").join("") + "</div>" : "") +
-        '<p style="font-size:13px">Next: post the announcement, then update their Discord name tags and roles from the to-do list under the board.</p><div style="display:flex;gap:10px;justify-content:center;flex-wrap:wrap"><button class="btn pbx-push" id="pbAnnNow">📋 FRIDAY ANNOUNCEMENT</button>' + ((r.done || []).some(p => annIdx(p) === 0) ? '<button class="btn ghost" id="pbProbNow">📋 PROBATIONARY MOVE UP</button>' : "") + '<button class="btn ghost" data-close>DONE</button></div></div>';
+        (r.discord ? '<div class="ob-sec" style="text-align:left"><h4>DISCORD</h4><div class="pbx-dsc">' + r.discord.map(x => '<div class="' + (x.ok ? "" : "bad") + '"><b>' + esc(String(x.officer || "").replace(/^.*\|\s*/, "")) + "</b><span>" + (x.nickOk ? "✓ " + esc(x.nick) : "✕ nickname") + " · " + (x.removed ? "− " + x.removed + " old role" + (x.removed === 1 ? "" : "s") + " · " : "") + (x.added ? "✓ rank role" : "✕ rank role") + "</span>" + (x.notes && x.notes.length ? "<em>" + esc(x.notes.join(" · ")) + "</em>" : "") + "</div>").join("") + "</div></div>" : "") +
+        '<p style="font-size:13px">Next: post the announcement.' + (r.discord && r.discord.every(x => x.ok) ? " Discord is done for everyone." : " Anyone Discord couldn't finish stays on the to-do list under the board.") + '</p><div style="display:flex;gap:10px;justify-content:center;flex-wrap:wrap"><button class="btn pbx-push" id="pbAnnNow">📋 FRIDAY ANNOUNCEMENT</button>' + ((r.done || []).some(p => annIdx(p) === 0) ? '<button class="btn ghost" id="pbProbNow">📋 PROBATIONARY MOVE UP</button>' : "") + '<button class="btn ghost" data-close>DONE</button></div></div>';
       const an = m.querySelector("#pbAnnNow"); if (an) an.onclick = () => copyAnn((r.done || []).map(p => Object.assign({}, p)));
       const pn = m.querySelector("#pbProbNow"); if (pn) pn.onclick = () => copyAnn((r.done || []).map(p => Object.assign({}, p)), "prob");
       M().blip(1600); setTimeout(() => M().blip(2000), 120); M().draw();

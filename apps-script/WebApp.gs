@@ -21,7 +21,7 @@
  */
 
 // Bump when the website needs something new from this file. admin.html warns if this is behind.
-const BACKEND_VERSION = 231;
+const BACKEND_VERSION = 232;
 
 const PROPS_ = PropertiesService.getScriptProperties();
 const CONFIG_SHEET_ = "Portal Config";
@@ -6865,6 +6865,50 @@ function pbView_(acct, A) {
   return { ok: true, pun: punInfo, dp: dpOn ? { at: DS.at, full: DS.full || 0, by: DS.by || "", officers: DS.officers || 0, onDuty: DS.onDuty || 0, matched: Object.keys(dpIds).length } : null, unlinked: unlinked, period: { start: PP.start, end: PP.end, review: PP.review, next: PP.next, last: PP.last }, me: { hc: A.hc, nominate: A.nominate, editor: A.editor, idx: A.idx, callsign: A.callsign, dpOwner: (() => { const own = PROPS_.getProperty("DP_OWNER"); return own ? own === acct.id : A.hc && dpKeys_().some(k => k.by === A.who); })() }, officers: officers, ranks: ranks, recent: recent, slotError: slotErr,
     editors: A.editor ? R.editors : [], webhookId: A.editor ? R.webhookId : "", webhooks: A.editor ? getWebhooks_().map(w => ({ id: w.id, name: w.name })) : [], doc: L.doc, at: now };
 }
+// ---- the Discord side of a promotion push (the MDT bot): nickname "L-### | ABBR Name | LSPD", old rank role off, new one on.
+//      Which role is which rank comes from Admin -> Discord -> Role map (kind "rank").
+function pbNick_(todoNick, e) {
+  if (todoNick.length <= 32) return todoNick;
+  const toIdx = rankIndex_(e.to), nm = cleanName_(str_(e.officer).replace(/^.*\|\s*/, "")), pre = (e.newCs ? e.newCs + " | " : "") + (PB_ABBR_[toIdx] || "") + " ", post = " | LSPD";
+  return (pre + nm.slice(0, Math.max(3, 32 - pre.length - post.length)) + post).slice(0, 32);
+}
+function pbRankRoles_() {   // { rankIdx: [roleId, …] } and { roleId: rankIdx }
+  const map = roleMap_(), byRank = {}, rankOf = {};
+  Object.keys(map).forEach(r => { if (map[r] && map[r].kind === "rank" && map[r].rank != null) { const k = Number(map[r].rank); (byRank[k] = byRank[k] || []).push(r); rankOf[r] = k; } });
+  return { byRank: byRank, rankOf: rankOf };
+}
+function pbDiscordPlan_(plan) {
+  if (!PROPS_.getProperty("BOT_TOKEN")) return { ok: false, why: "no MDT bot token is saved", people: [] };
+  const RR = pbRankRoles_(), names = {}, out = { ok: true, people: [], mapped: Object.keys(RR.rankOf).length };
+  const gr = rqApi_("get", "/guilds/" + RQ_GUILD_ + "/roles"); if (gr.c === 200 && gr.j) gr.j.forEach(r => names[str_(r.id)] = str_(r.name));
+  const nm = id => names[id] ? "@" + names[id] : id;
+  plan.forEach(p => {
+    const toIdx = rankIndex_(p.to), x = { id: p.id, officer: p.officer, from: p.from, to: p.to, nick: pbNick_(pbTodo_(p).nick, p), add: (RR.byRank[toIdx] || []).map(r => ({ id: r, name: nm(r) })), remove: [] };
+    if (!x.add.length) x.warn = "No Discord role is set for " + p.to + " (Admin → Discord → Role map).";
+    const m = rqApi_("get", "/guilds/" + RQ_GUILD_ + "/members/" + p.id);
+    if (m.c === 404) x.skip = "not in the Discord server"; else if (m.c !== 200) x.skip = m.why;
+    else { const R = (m.j.roles || []).map(String); x.cur = str_(m.j.nick || (m.j.user && (m.j.user.global_name || m.j.user.username)) || "");
+      x.remove = R.filter(r => RR.rankOf[r] != null && RR.rankOf[r] !== toIdx).map(r => ({ id: r, name: nm(r) }));
+      x.add.forEach(a => { if (R.indexOf(a.id) !== -1) a.has = true; }); }
+    out.people.push(x);
+  });
+  return out;
+}
+function pbDiscordApply_(done, A) {
+  const RR = pbRankRoles_(), why = "Promotion pushed by " + A.who, res = [];
+  done.forEach(p => {
+    const toIdx = rankIndex_(p.to), x = { id: p.id, officer: p.officer, nick: pbNick_(pbTodo_(p).nick, p), notes: [], removed: 0, added: 0 };
+    const m = rqApi_("get", "/guilds/" + RQ_GUILD_ + "/members/" + p.id);
+    if (m.c !== 200) { x.notes.push(m.c === 404 ? "not in the Discord server" : m.why); res.push(x); return; }
+    const R = (m.j.roles || []).map(String);
+    const nk = rqApi_("patch", "/guilds/" + RQ_GUILD_ + "/members/" + p.id, { nick: x.nick }, why); x.nickOk = nk.c === 200 || nk.c === 204; if (!x.nickOk) x.notes.push("nickname: " + nk.why);
+    R.filter(r => RR.rankOf[r] != null && RR.rankOf[r] !== toIdx).forEach(r => { const q = rqApi_("delete", "/guilds/" + RQ_GUILD_ + "/members/" + p.id + "/roles/" + r, null, why); if (q.c === 204 || q.c === 200) x.removed++; else x.notes.push("remove role: " + q.why); });
+    const add = RR.byRank[toIdx] || []; if (!add.length) x.notes.push("no role is set for " + p.to + " in the role map");
+    add.forEach(r => { if (R.indexOf(r) !== -1) { x.added++; return; } const q = rqApi_("put", "/guilds/" + RQ_GUILD_ + "/members/" + p.id + "/roles/" + r, null, why); if (q.c === 204 || q.c === 200) x.added++; else x.notes.push("add role: " + q.why); });
+    x.ok = x.nickOk && add.length > 0 && !x.notes.length; res.push(x); Utilities.sleep(250);
+  });
+  return res;
+}
 function pbTodo_(e) {
   const toIdx = rankIndex_(e.to), nm = cleanName_(e.officer.replace(/^.*\|\s*/, ""));
   return { nick: (e.newCs ? e.newCs + " | " : "") + (PB_ABBR_[toIdx] || "") + " " + nm + " | LSPD", add: e.to, remove: e.from };
@@ -6941,7 +6985,8 @@ function pbHandle_(d) {
       j.st = "queued"; j.msg = ""; j.tries = 0; j.at = Date.now(); dpJobsPut_(J); return { ok: true, dpJob: dpJobPub_(j) }; });
   } else if (a === "pbPreview" || a === "pbPush") {
     if (!A.hc) return { ok: false, error: "Only High Command can push promotions." };
-    return a === "pbPush" ? pbPush_(A) : pbPlan_();
+    if (a === "pbPush") return pbPush_(A, d.discord !== false);
+    const P = pbPlan_(); if (P.ok) { try { P.discord = pbDiscordPlan_(P.plan.filter(p => !p.error)); } catch (e) { P.discord = { ok: false, why: errMsg_(e), people: [] }; } } return P;
   }
   return pbView_(acct, A);
 }
@@ -6963,7 +7008,7 @@ function pbPlan_(S) {
   });
   return { ok: true, plan: plan };
 }
-function pbPush_(A) {
+function pbPush_(A, discord) {
   const out = withLock_(() => {
     const S = pbSlots_(), P = pbPlan_(S).plan, sh = S.sh, pb = pbSheet_(), E = pbEntries_(), tz = Session.getScriptTimeZone();
     const today = new Date(); today.setHours(0, 0, 0, 0);
@@ -7006,9 +7051,18 @@ function pbPush_(A) {
     if (wh.kind !== "text") payload.thread_name = clip_("Promotions · " + Utilities.formatDate(new Date(), Session.getScriptTimeZone(), "MMM d, yyyy"), 100);
     const r = discordPost_(wh.url, payload); if (!r.ok) warning = "Roster updated, but the Discord announcement failed: " + r.error;
   }
+  // Discord: nickname + rank roles by the MDT bot; anyone fully updated is ticked off the to-do (which also queues the Data Link job)
+  let dres = null;
+  if (discord && out.done.length && PROPS_.getProperty("BOT_TOKEN")) {
+    try { dres = pbDiscordApply_(out.done, A);
+      const okIds = dres.filter(x => x.ok).map(x => x.id);
+      if (okIds.length) withLock_(() => { const E = pbEntries_(), pb = pbSheet_(); out.done.filter(p => okIds.indexOf(p.id) !== -1).forEach(p => { const e = E.find(x => x.entry === p.entry); if (!e) return;
+        pb.getRange(e.row, 17).setValue(cellSafe_("Done by the MDT bot (pushed by " + A.who + ")")); try { dpJobAdd_(e, A.who); } catch (e2) {} }); return { ok: true }; });
+    } catch (e) { dres = [{ id: "", officer: "", notes: ["Discord: " + errMsg_(e)] }]; }
+  }
   // small reply: the MDT shows the result straight away and reloads the board in the background
   const v = { ok: true, pushed: out.done.length, done: out.done.map(p => ({ id: p.id, entry: p.entry, officer: p.officer, from: p.from, to: p.to, fromIdx: rankIndex_(p.from) === -1 ? null : rankIndex_(p.from), oldCs: p.oldCs, newCs: p.newCs, at: p.at,
-    todo: pbTodo_({ officer: p.officer, to: p.to, from: p.from, newCs: p.newCs }) })), skipped: out.plan.filter(p => p.error).map(p => ({ officer: p.officer, error: p.error })) };
+    todo: pbTodo_({ officer: p.officer, to: p.to, from: p.from, newCs: p.newCs }), discordDone: !!(dres && dres.some(x => x.id === p.id && x.ok)) })), skipped: out.plan.filter(p => p.error).map(p => ({ officer: p.officer, error: p.error })), discord: dres };
   if (warning) v.warning = warning;
   return v;
 }
