@@ -21,7 +21,7 @@
  */
 
 // Bump when the website needs something new from this file. admin.html warns if this is behind.
-const BACKEND_VERSION = 228;
+const BACKEND_VERSION = 229;
 
 const PROPS_ = PropertiesService.getScriptProperties();
 const CONFIG_SHEET_ = "Portal Config";
@@ -7677,7 +7677,18 @@ function rqSearch_(qs) {
   let r = null; for (let i = 0; i < 2; i++) { r = rqApi_("get", "/guilds/" + RQ_GUILD_ + "/messages/search?limit=25&" + qs); if (r.c !== 202 && r.c !== 429) break;
     if (!i) Utilities.sleep(Math.min(4, Math.max(1, Number(r.j && r.j.retry_after) || 1)) * 1000); }
   if (r.c !== 200 || !r.j) return { ok: false, why: r.c === 202 ? "Discord is still indexing the server, try again shortly" : r.c === 403 ? r.why + "; the bot needs Read Message History and the Message Content intent" : r.why };
-  return { ok: true, total: Number(r.j.total_results) || 0, list: [].concat.apply([], r.j.messages || []) };
+  const par = {}; (r.j.threads || []).forEach(t => { if (t && t.id) par[str_(t.id)] = str_(t.parent_id); });
+  return { ok: true, total: Number(r.j.total_results) || 0, list: [].concat.apply([], r.j.messages || []), par: par };
+}
+// the real punishment record: the case posts LSPD Utility makes in the Punishments forum (one thread per case).
+// Bot messages anywhere else that mention a punishment word (e.g. the 14-day blacklist role after a termination) don't count.
+const PUN_FORUM_ = "1414095710030139534";
+function punInForum_(m, par) {
+  const ch = str_(m.channel_id); if (ch === PUN_FORUM_ || (par && par[ch] === PUN_FORUM_)) return true;
+  if (par && par[ch] != null) return false;
+  const c = CacheService.getScriptCache(), k = "chpar_" + ch, hit = c.get(k); if (hit != null) return hit === PUN_FORUM_;
+  const r = rqApi_("get", "/channels/" + ch); if (r.c !== 200 || !r.j) return false;
+  const pid = str_(r.j.parent_id); try { c.put(k, pid, 21600); } catch (e) {} return pid === PUN_FORUM_;
 }
 const RQ_PUN_RE_ = /lspd punishment|punishment issued|disciplinary (notice|record)|record id\b|\bblacklist(ed)?\b|\[(verbal|written|strike|suspen|demot|terminat|blacklist|warning)/i;
 function rqPunParse_(m, id) {   // a found post -> a punishment about this person, or null (e.g. they only issued it)
@@ -7685,17 +7696,18 @@ function rqPunParse_(m, id) {   // a found post -> a punishment about this perso
   const labels = []; t.replace(/^\W*(member|officer|user|subject|issued by|issuer|supervisor|reviewed by|moderator|staff)\b/gim, (x, l, at) => { labels.push([at, l.toLowerCase()]); return x; });
   let about = !labels.length, at = -1; while ((at = t.indexOf(id, at + 1)) !== -1) { const l = labels.filter(x => x[0] < at).pop(); if (!l || /member|officer|user|subject/.test(l[1])) about = true; } if (!about) return null;
   const f = re => { const x = re.exec(t); return x ? clip_(x[1].replace(/<@!?\d+>/g, "").trim(), 160) : ""; };
-  return { no: f(/\bcase\W{1,3}([A-Za-z0-9]{6,12})\b/i) || f(/record id\W{1,4}([\w-]+)/i), what: f(/punishment issued\W{1,4}([^\n]+)/i) || f(/\baction\W{1,4}([^\n]+)/i) || f(/\[([A-Z_ ]{4,30})\]/) || (/blacklist/i.test(t) ? "Blacklist" : "Punishment"),
-    reason: f(/^\W*reason\W{1,4}([^\n]+)/im), len: f(/active for\W{1,4}([^\n]+)/i), at: Date.parse(m.timestamp) || 0, url: "https://discord.com/channels/" + RQ_GUILD_ + "/" + m.channel_id + "/" + m.id };
+  return { no: f(/\bcase\W{1,3}([A-Za-z0-9]{6,12})\b/i) || f(/record id\W{1,4}([\w-]+)/i), what: f(/punishment issued\W{1,4}([^\n]+)/i) || f(/\baction\W{1,4}([^\n]+)/i) || f(/\[([A-Z_ ]{4,30})\]/) || "Punishment",
+    reason: f(/^\W*reason\W{1,4}([^\n]+)/im), len: f(/active for\W{1,4}([^\n]+)/i), at: Date.parse(m.timestamp) || 0, exp: (() => { const e = /^\W*expires?\W{1,4}([^\n]+)/im.exec(t), x = e ? e[1] : "", ts = /<?t:(\d{9,11})(?::\w)?>/.exec(x); if (ts) return Number(ts[1]) * 1000; if (!x || /acknowledg/i.test(x)) return 0; const d = Date.parse(x.replace(/\bat\b/i, " ")); return d > 0 ? d : 0; })(), url: "https://discord.com/channels/" + RQ_GUILD_ + "/" + m.channel_id + "/" + m.id };
 }
 function rqPunish_(id) {
   // first: can the bot see punishment posts at all? Without this, "nothing found" would look like a clean record
   const c = CacheService.getScriptCache(); if (c.get("rq_punsee") !== "1") {
     const t = rqSearch_("author_type=bot&content=" + encodeURIComponent("LSPD Punishment Case")); if (!t.ok) return { ok: false, why: t.why };
-    if (!t.list.some(m => RQ_PUN_RE_.test(rqText_(m)))) return { ok: false, why: "the MDT bot can't see any punishment posts, so it needs access to the punishment log channel" };
+    if (!t.list.some(m => RQ_PUN_RE_.test(rqText_(m)) && punInForum_(m, t.par))) return { ok: false, why: "the MDT bot can't see the Punishments forum, so it needs View Channel and Read Message History there" };
     c.put("rq_punsee", "1", 3600); }
   const a = rqSearch_("content=" + id), b = rqSearch_("mentions=" + id); if (!a.ok) return { ok: false, why: a.why }; if (!b.ok) return { ok: false, why: b.why };
-  const seen = {}, list = a.list.concat(b.list).filter(m => !seen[m.id] && (seen[m.id] = 1) && m.author && m.author.bot).map(m => rqPunParse_(m, id)).filter(Boolean), nos = {};
+  const par = Object.assign({}, a.par, b.par);
+  const seen = {}, list = a.list.concat(b.list).filter(m => !seen[m.id] && (seen[m.id] = 1) && m.author && m.author.bot && punInForum_(m, par)).map(m => rqPunParse_(m, id)).filter(Boolean), nos = {};
   return { ok: true, list: list.sort((x, y) => y.at - x.at).filter(x => !x.no || !nos[x.no] && (nos[x.no] = 1)).slice(0, 12), more: Math.max(a.total, b.total) > 25 };
 }
 // ---- every recent LSPD Utility punishment post, by member (the promotion board: an active strike = not eligible) ----
@@ -7711,8 +7723,7 @@ function punParse_(m, now) {
   const t = rqText_(m).replace(/[*`_]/g, ""); if (!RQ_PUN_RE_.test(t)) return null;
   const who = punMember_(m, t); if (!who) return null;
   const p = rqPunParse_(m, who); if (!p) return null;
-  const exL = /^\W*expires?\W{1,4}([^\n]+)/im.exec(t), exS = exL ? exL[1] : "", ts = /<t:(\d{9,11})(?::\w)?>/.exec(exS);
-  let exp = ts ? Number(ts[1]) * 1000 : 0; if (!exp && exS && !/acknowledg/i.test(exS)) { const d = Date.parse(exS.replace(/\bat\b/i, " ")); if (d > 0) exp = d; }
+  const exL = /^\W*expires?\W{1,4}([^\n]+)/im.exec(t), exS = exL ? exL[1] : "", exp = p.exp || 0;
   const pending = !exp && /acknowledg/i.test(exS);
   const body = t.split("\n").filter(l => !/^\W*(reason|notes?|update reason)\W/i.test(l)).join("\n");   // the reason's own words don't change the status
   const off = /\b(inactive|expired|revoked|overturned|voided|appealed|cleared|removed)\b/i.test(body);
@@ -7726,7 +7737,7 @@ function snowAt_(ms) {   // the smallest Discord ID made at that time: (ms - Dis
   return d.join("");
 }
 function punAll_(fresh) {
-  const key = "pun_all", hit = bigGet_(key); let old = null; if (hit) { try { old = JSON.parse(hit); } catch (e) {} }
+  const key = "pun_all2", hit = bigGet_(key); let old = null; if (hit) { try { old = JSON.parse(hit); } catch (e) {} }
   if (old && !fresh && Date.now() - old.at < 30 * 60e3) return old;
   if (!PROPS_.getProperty("BOT_TOKEN")) return { ok: false, why: "no MDT bot token is saved", by: {} };
   const now = Date.now(), minId = snowAt_(now - PUN_DAYS_ * 864e5), seen = {}, by = {};
@@ -7735,7 +7746,7 @@ function punAll_(fresh) {
     const r = rqSearch_("author_type=bot&content=" + encodeURIComponent("Punishment") + "&min_id=" + minId + "&offset=" + off);
     if (!r.ok) { err = r.why; break; }
     total = r.total; const L = r.list; if (!L.length) break;
-    L.forEach(m => { if (seen[m.id]) return; seen[m.id] = 1; const p = punParse_(m, now); if (p) (by[p.id] = by[p.id] || []).push(p); });
+    L.forEach(m => { if (seen[m.id]) return; seen[m.id] = 1; if (!punInForum_(m, r.par)) return; const p = punParse_(m, now); if (p) (by[p.id] = by[p.id] || []).push(p); });
     off += 25; if (off >= total || off >= 9975) break;
     Utilities.sleep(350);
   }

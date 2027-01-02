@@ -32,10 +32,10 @@
     const p = PUN[q.msg], L = ((p && p.ok && p.list) || []).filter(x => /terminat|blacklist/i.test(x.what)), out = [];
     const best = no => (no && L.find(x => String(x.no).toUpperCase() === no)) || L.find(x => x.len) || L[0];
     (q.found || []).filter(x => x.sure && x.kind === "black").forEach(x => { const y = best(x.no) || {}, at = x.when || y.at || 0, days = x.days || lenOf(y.len), perm = x.perm || /perm|indef/i.test(y.len || "");
-      out.push({ k: "Blacklisted", at: at, end: !perm && at && days ? at + days * DAY : 0, perm: perm, days: days }); });
+      out.push({ k: "Blacklisted", at: at, end: perm ? 0 : y.exp || (at && days ? at + days * DAY : 0), perm: perm, days: days }); });
     const terms = (q.found || []).filter(x => x.sure && x.kind === "term").map(x => ({ at: x.when || 0, days: x.days || WAIT })).concat(L.filter(x => /terminat/i.test(x.what)).map(x => ({ at: x.at, days: lenOf(x.len) || WAIT })));
     if (terms.length) { const t = terms.sort((a, b) => b.at - a.at)[0]; out.push({ k: "Terminated", at: t.at, end: t.at ? t.at + t.days * DAY : 0, days: t.days }); }
-    if (!out.some(x => x.k === "Blacklisted")) { const b = L.find(x => /blacklist/i.test(x.what)); if (b) { const days = lenOf(b.len) || lenOf((best(b.no) || {}).len); out.push({ k: "Blacklisted", at: b.at, end: days ? b.at + days * DAY : 0, perm: /perm|indef/i.test(b.len || ""), days: days }); } }
+    if (!out.some(x => x.k === "Blacklisted")) { const b = L.find(x => /blacklist/i.test(x.what)); if (b) { const days = lenOf(b.len) || lenOf((best(b.no) || {}).len); const perm = /perm|indef/i.test(b.len || ""); out.push({ k: "Blacklisted", at: b.at, end: perm ? 0 : b.exp || (days ? b.at + days * DAY : 0), perm: perm, days: days || (b.exp ? Math.round((b.exp - b.at) / DAY) : 0) }); } }
     out.forEach(x => { x.now = x.k === "Blacklisted" ? !x.end || x.end > Date.now() : !!x.end && x.end > Date.now(); });
     return out;
   }
@@ -69,14 +69,14 @@
     if (has("term")) show("term", "Terminations"); else line("unk", "Terminations: couldn't check", B.tabsError || "No tab with \"Termination\" in its name");
     if (has("black")) show("black", "Blacklist"); else line("unk", "Blacklist: couldn't check", B.tabsError || "No tab with \"Blacklist\" in its name in the roster sheet");
     const p = PUN[q.msg];
-    if (!p || p.wait) line("wait", "Punishment posts: checking…"); else if (!p.ok) line("unk", "Punishment posts: couldn't check", p.why);
-    else if (!p.list.length) line("ok", "Punishment posts: none found"); else line("no", "Punishment posts: " + p.list.length + " found"); 
+    if (!p || p.wait) line("wait", "Punishments forum: checking…"); else if (!p.ok) line("unk", "Punishments forum: couldn't check", p.why);
+    else if (!p.list.length) line("ok", "Punishments forum: no cases"); else line("no", "Punishments forum: " + p.list.length + " case" + (p.list.length === 1 ? "" : "s")); 
     return L;
   }
   function backHTML(q) {
     const I = { ok: "✓", no: "✕", warn: "!", unk: "?", wait: "…", info: "i" }, p = PUN[q.msg];
     return '<div class="rq-bg"><div class="rq-bgh"><span class="lbl">Background check</span><button class="rq-link" data-rqcmd data-rqm="' + esc(q.msg) + '">COPY /punishment record</button></div>' + flags(q).map(f => '<div class="rq-f ' + f.c + '"><i>' + I[f.c] + "</i><div><b>" + esc(f.t) + "</b>" + (f.d ? "<small>" + esc(f.d) + "</small>" : "") + "</div></div>").join("") +
-      (p && p.ok && p.list.length ? '<div class="rq-pl">' + p.list.map(x => '<a href="' + esc(x.url) + '" target="_blank" rel="noopener"><b>' + esc(x.what) + "</b><small>" + new Date(x.at).toLocaleDateString("en-US", { month: "short", day: "numeric", year: "numeric" }) + (x.len ? " · " + esc(x.len) : "") + (x.no ? " · case " + esc(x.no) : "") + (x.reason ? "<br>" + esc(x.reason) : "") + "</small></a>").join("") + "</div>" : "") + "</div>";
+      (p && p.ok && p.list.length ? '<div class="rq-pl">' + p.list.map(x => '<a href="' + esc(x.url) + '" target="_blank" rel="noopener"><b>' + esc(x.what) + "</b><small>" + new Date(x.at).toLocaleDateString("en-US", { month: "short", day: "numeric", year: "numeric" }) + (x.len ? " · " + esc(x.len) : "") + (x.no ? " · case " + esc(x.no) : "") + (x.reason ? "<br>" + esc(x.reason) : "") + '<br><span style="color:var(--cyan)">Open in Discord ↗</span></small></a>').join("") + "</div>" : "") + "</div>";
   }
   function card(q, P) {
     const e = ed(q), busy = BUSY[q.msg], open = isOpen(q), cs = P[q.msg] || "", k = ' data-rqm="' + esc(q.msg) + '"' + (busy ? " disabled" : "");
