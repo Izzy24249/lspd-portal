@@ -21,7 +21,7 @@
  */
 
 // Bump when the website needs something new from this file. admin.html warns if this is behind.
-const BACKEND_VERSION = 236;
+const BACKEND_VERSION = 237;
 
 const PROPS_ = PropertiesService.getScriptProperties();
 const CONFIG_SHEET_ = "Portal Config";
@@ -6934,6 +6934,92 @@ function pbDiscordApply_(done, A) {
   });
   return res;
 }
+// ---- the promotion announcement the MDT bot posts (Components V2: the letterhead banner + the list), channel #promotions ----
+const ANN_CH_ = "1177953788515057754", ANN_ROLE_ = "1176588748016848957", ANN_TICKET_CH_ = "1428779501055246498";
+const ANN_ABBR_ = ["PO", "PO2", "PO3", "CPL", "SGT", "SSGT", "SGM", "LT", "CPT", "MJR", "CMDR", "DC", "AC", "COP"];
+const ANN_LBL_ = ["PO", "PO2", "PO3", "CPL", "SGT", "SSGT", "SGM", "Lieutenant", "Captain", "Major", "Commander", "Deputy Chief", "Assistant Chief", "Chief of Police"];
+// original closing lines (one per post, never the same one twice in a row); the last two are the department's own
+const ANN_QUOTES_ = [
+  ["Rank is not a reward for what you have done.", "It is trust placed in what you will do next."],
+  ["A new rank changes your title.", "How you carry it is what changes the department."],
+  ["Lead from the front, and the standard follows you.", ""],
+  ["Every stripe is earned on the street and kept through character.", ""],
+  ["The badge opens the door. Your conduct decides how far you go.", ""],
+  ["Leadership is not about being in charge.", "It is about taking care of the people in your charge."],
+  ["Promotion is the department's way of saying: we trust you with more.", ""],
+  ["The higher you rise, the more people are watching how you serve.", ""],
+  ["Good officers follow the standard. Great ones set it.", ""],
+  ["Authority is given. Respect is earned, one shift at a time.", ""],
+  ["Your rank tells people where you stand.", "Your example tells them why."],
+  ["Integrity is how you work when the radio is quiet.", ""],
+  ["The best supervisors were once the officers everyone wanted to work beside.", ""],
+  ["Wear the new rank with pride, and carry its weight with humility.", ""],
+  ["Leaders are measured by the officers they help build.", ""],
+  ["Stand ready, stay humble, and lift others as you climb.", ""],
+  ["A promotion is not the finish line. It is the next call for service.", ""],
+  ["Consistency earns the rank. Character keeps it.", ""],
+  ["Command is not a privilege. It is a responsibility to everyone below you on the roster.", ""],
+  ["The uniform looks the same. The expectations do not.", ""],
+  ["Hard work gets noticed. Integrity gets remembered.", ""],
+  ["You were chosen because you showed up, stepped up, and never let the standard slip.", ""],
+  ["Leadership in this department isn't defined by a badge or a stripe,", "but by the standards you hold when no one is watching."],
+  ["Earn it every day: the rank, the trust, and the respect.", ""],
+  ["Keep setting the bar, stay hungry, and lead from the front.", ""],
+  ["Protect with courage, serve with honor, and lead with heart.", ""],
+  ["Your next rank is built on how you handle this one.", ""],
+  ["The department rises when its officers do.", ""],
+  ["Serve the city, support your team, and let your work speak for you.", ""]
+];
+function annQuotePick_() { const last = Number(PROPS_.getProperty("ANN_LASTQ")); let i = Math.floor(Math.random() * ANN_QUOTES_.length); if (i === last) i = (i + 1) % ANN_QUOTES_.length; return i; }
+// list: [{ fromIdx, oldCs, officer, id }] -> { msgs: [[component, …] per message], users }
+function annBuild_(list, kind, qi) {
+  const nm = o => str_(o.officer).replace(/^.*\|\s*/, "").trim().replace(/([a-z])\s?R[AM]$/, "$1"), num = c => { const m = /(\d+)/.exec(c || ""); return m ? +m[1] : 1e9; };
+  const line = o => (o.oldCs ? o.oldCs + " | " : "") + (ANN_ABBR_[o.fromIdx] || "") + " " + nm(o) + " | LSPD  →  " + (o.id ? "<@" + o.id + ">" : "");
+  const Q = ANN_QUOTES_[qi] || ANN_QUOTES_[0], quote = "> **" + Q[0] + "**" + (Q[1] ? "\n> *" + Q[1] + "*" : "");
+  const T = c => ({ type: 10, content: c }), SEP = { type: 14, divider: true, spacing: 1 };
+  let head = [], secs = [], foot = [];
+  if (kind === "prob") {
+    const po = list.filter(o => o.fromIdx === 0).sort((a, b) => num(a.oldCs) - num(b.oldCs));
+    head = [T("**Congratulations to the following officer" + (po.length === 1 ? "" : "s") + " for successfully completing all training requirements!**")];
+    secs = [T("### Probationary Move Up\n-# PO  →  PO2\n" + po.map(line).join("\n"))];
+    foot = [T(quote), T("**Welcome to full duty!**\nEveryone (<@&" + ANN_ROLE_ + ">), please join us in congratulating them and wishing them the best as they hit the streets. Stay safe out there!"), T("*__Signed,__*\n**LSPD FTO Command**")];
+  } else {
+    const cats = [["Command Promotions", i => i >= 7], ["Supervisory Promotions", i => i >= 4 && i <= 6], ["Supervisor in Training", i => i === 3], ["Officer Promotions", i => i <= 2]];
+    head = [T("Congratulations to all the officers below that have dedicated time and effort to our department. Your efforts do not go unnoticed, and I am extremely happy to see you continue moving up the ranks. These promotions and your new ranks mean increased responsibilities, and the standards to which you are being held accountable also go up.\n\n**All, join me in congratulating these officers on their well-deserved promotions!**")];
+    cats.forEach(([title, test]) => { const C = list.filter(o => test(o.fromIdx + 1)); if (!C.length) return;
+      const steps = [...new Set(C.map(o => o.fromIdx))].sort((a, b) => b - a);
+      secs.push(T("### " + title + "\n" + steps.map(f => "-# " + String(ANN_LBL_[f] || "").toUpperCase() + "  →  " + String(ANN_LBL_[f + 1] || "").toUpperCase() + "\n" + C.filter(o => o.fromIdx === f).sort((a, b) => num(a.oldCs) - num(b.oldCs)).map(line).join("\n")).join("\n\n"))); });
+    foot = [T(quote), T("-# If you think that you have met the requirements but we might have missed you, or forgot to log the reports on Discord, please open a <#" + ANN_TICKET_CH_ + "> and one of our COMMAND+ members will gladly assist you (Supervisor+ open a High Command Ticket). Before you do that, make sure you review the Promotion Guidelines."),
+      T("<@&" + ANN_ROLE_ + ">\n\n*__Signed,__*\n**__LSPD Executive Oversight High Command Team & Command Team__**")];
+  }
+  // Discord allows about 4,000 characters of text per message: a long list carries on in a second message (the banner stays on the first)
+  const len = L => L.reduce((n, c) => n + (c.content ? c.content.length : 0), 0), msgs = []; let cur = [{ type: 12, items: [{ media: { url: "attachment://promotion-banner.jpg" } }] }].concat(head, [SEP]);
+  secs.forEach((sec, i) => { if (len(cur) + sec.content.length > 3600 && cur.some(c => c.type === 10)) { msgs.push(cur); cur = []; } cur.push(sec); if (i < secs.length - 1) cur.push(SEP); });
+  if (len(cur) + len(foot) > 3900) { msgs.push(cur); cur = []; } else cur.push(SEP);
+  cur = cur.concat(foot); msgs.push(cur);
+  return { msgs: msgs.map(m => [{ type: 17, accent_color: 0x1F3A6E, components: m }]), users: list.map(o => o.id).filter(Boolean) };
+}
+function annPost_(built, bannerB64) {
+  const tok = PROPS_.getProperty("BOT_TOKEN"); if (!tok) return { ok: false, error: "no MDT bot token is saved" };
+  const am = { parse: [], users: built.users.slice(0, 100), roles: [ANN_ROLE_] }; let first = "";
+  for (let i = 0; i < built.msgs.length; i++) {
+    const body = { flags: 32768, components: built.msgs[i], allowed_mentions: am };
+    let c, txt;
+    if (i === 0 && bannerB64) {
+      body.attachments = [{ id: 0, filename: "promotion-banner.jpg" }];
+      const r = botFetch_("/channels/" + ANN_CH_ + "/messages", { method: "post", headers: { Authorization: "Bot " + tok }, payload: { payload_json: JSON.stringify(body), "files[0]": Utilities.newBlob(Utilities.base64Decode(str_(bannerB64).replace(/^data:[^,]*,/, "")), "image/jpeg", "promotion-banner.jpg") } });
+      c = r.getResponseCode(); txt = r.getContentText();
+    } else {
+      if (i === 0) built.msgs[0][0].components = built.msgs[0][0].components.filter(x => x.type !== 12);
+      const r = rqApi_("post", "/channels/" + ANN_CH_ + "/messages", body); c = r.c; txt = JSON.stringify(r.j || {}); if (c !== 200) return { ok: false, error: r.why, url: first };
+    }
+    let j = null; try { j = JSON.parse(txt); } catch (e) {}
+    if (c !== 200) return { ok: false, error: "Discord said " + c + (j && j.message ? ": " + j.message : ""), url: first };
+    if (!first && j && j.id) first = "https://discord.com/channels/" + RQ_GUILD_ + "/" + ANN_CH_ + "/" + j.id;
+    Utilities.sleep(400);
+  }
+  return { ok: true, url: first };
+}
 function pbTodo_(e) {
   const toIdx = rankIndex_(e.to), nm = cleanName_(e.officer.replace(/^.*\|\s*/, ""));
   return { nick: (e.newCs ? e.newCs + " | " : "") + (PB_ABBR_[toIdx] || "") + " " + nm + " | LSPD", add: e.to, remove: e.from };
@@ -7016,8 +7102,11 @@ function pbHandle_(d) {
       j.st = "queued"; j.msg = ""; j.tries = 0; j.at = Date.now(); dpJobsPut_(J); return { ok: true, dpJob: dpJobPub_(j) }; });
   } else if (a === "pbPreview" || a === "pbPush") {
     if (!A.hc) return { ok: false, error: "Only High Command can push promotions." };
-    if (a === "pbPush") return pbPush_(A, d.discord !== false);
-    const P = pbPlan_(); if (P.ok) { try { P.discord = pbDiscordPlan_(P.plan.filter(p => !p.error)); } catch (e) { P.discord = { ok: false, why: errMsg_(e), people: [] }; } } return P;
+    if (a === "pbPush") return pbPush_(A, d.discord !== false, d.ann || null);
+    const P = pbPlan_(); if (P.ok) { try { P.discord = pbDiscordPlan_(P.plan.filter(p => !p.error)); } catch (e) { P.discord = { ok: false, why: errMsg_(e), people: [] }; }
+      const L = P.plan.filter(p => !p.error).map(p => ({ fromIdx: rankIndex_(p.from), oldCs: p.oldCs, officer: p.officer, id: p.id })), qi = annQuotePick_();
+      P.ann = { kind: L.length && L.every(o => o.fromIdx === 0) ? "prob" : "fri", q: qi, quotes: ANN_QUOTES_, fri: annBuild_(L, "fri", qi), prob: L.some(o => o.fromIdx === 0) ? annBuild_(L, "prob", qi) : null, channel: ANN_CH_, bot: !!PROPS_.getProperty("BOT_TOKEN") }; }
+    return P;
   }
   return pbView_(acct, A);
 }
@@ -7039,7 +7128,7 @@ function pbPlan_(S) {
   });
   return { ok: true, plan: plan };
 }
-function pbPush_(A, discord) {
+function pbPush_(A, discord, ann) {
   const out = withLock_(() => {
     const S = pbSlots_(), P = pbPlan_(S).plan, sh = S.sh, pb = pbSheet_(), E = pbEntries_(), tz = Session.getScriptTimeZone();
     const today = new Date(); today.setHours(0, 0, 0, 0);
@@ -7074,8 +7163,8 @@ function pbPush_(A, discord) {
       getRosterTab_(oid, true, [RANK_COL_, TIG_COL_], false, true); } } catch (e) {}
   // the announcement (if High Command picked a channel)
   let warning = "";
-  const R = pbRules_(), wh = R.webhookId && webhookById_(R.webhookId);
-  if (out.done.length && wh) {
+  const R = pbRules_(), wh = R.webhookId && webhookById_(R.webhookId), botAnn = !!(ann && (ann.kind === "fri" || ann.kind === "prob") && PROPS_.getProperty("BOT_TOKEN"));
+  if (out.done.length && wh && !botAnn && !(ann && ann.kind === "none")) {
     const lines = out.done.map(p => "🎖️ **" + cleanName_(p.name) + "** <@" + p.id + ">\n" + p.from + " → **" + p.to + "**" + (p.newCs ? "  ·  `" + (p.oldCs || "—") + " → " + p.newCs + "`" : ""));
     const payload = { content: out.done.map(p => "<@" + p.id + ">").join(" "), allowed_mentions: { parse: [], users: out.done.map(p => p.id).slice(0, 100) },
       embeds: [{ title: "📣 LSPD Promotions", description: clip_(lines.join("\n\n"), 4000), color: 0xE8B54A, footer: { text: "Approved by High Command · pushed by " + A.who }, timestamp: new Date().toISOString() }] };
@@ -7087,13 +7176,21 @@ function pbPush_(A, discord) {
   if (discord && out.done.length && PROPS_.getProperty("BOT_TOKEN")) {
     try { dres = pbDiscordApply_(out.done, A); } catch (e) { dres = [{ id: "", officer: "", notes: ["Discord: " + errMsg_(e)] }]; }
   }
+  // the announcement, after the nicknames changed (so each @mention already shows the new name tag)
+  let annRes = null;
+  if (botAnn && out.done.length) {
+    try { const L = out.done.map(p => ({ fromIdx: rankIndex_(p.from), oldCs: p.oldCs, officer: p.officer, id: p.id })), qi = Number(ann.q) >= 0 && Number(ann.q) < ANN_QUOTES_.length ? Number(ann.q) : annQuotePick_();
+      const kind = ann.kind === "prob" && L.some(o => o.fromIdx === 0) ? "prob" : "fri";
+      annRes = annPost_(annBuild_(L, kind, qi), ann.banner || ""); if (annRes.ok) PROPS_.setProperty("ANN_LASTQ", String(qi)); else warning = "The announcement didn't post: " + annRes.error;
+    } catch (e) { annRes = { ok: false, error: errMsg_(e) }; warning = "The announcement didn't post: " + errMsg_(e); }
+  }
   // anyone whose nickname AND roles are done: ticked off the Discord to-do and their Data Link move starts by itself
   const okIds = (dres || []).filter(x => x.ok).map(x => x.id), jobs = {};
   if (okIds.length) try { withLock_(() => { const E = pbEntries_(), pb = pbSheet_(); out.done.forEach(p => { if (okIds.indexOf(p.id) === -1) return; const e = E.find(x => x.entry === p.entry); if (!e) return;
     pb.getRange(e.row, 17).setValue(cellSafe_("Done by the MDT bot (pushed by " + A.who + ")")); try { jobs[p.entry] = dpJobAdd_(e, A.who); } catch (e2) {} }); return { ok: true }; }); } catch (e) {}
   // small reply: the MDT shows the result straight away and reloads the board in the background
   const v = { ok: true, pushed: out.done.length, done: out.done.map(p => ({ id: p.id, entry: p.entry, officer: p.officer, from: p.from, to: p.to, fromIdx: rankIndex_(p.from) === -1 ? null : rankIndex_(p.from), oldCs: p.oldCs, newCs: p.newCs, at: p.at,
-    todo: pbTodo_({ officer: p.officer, to: p.to, from: p.from, newCs: p.newCs }), discordDone: !!(dres && dres.some(x => x.id === p.id && x.ok)), dpJob: jobs[p.entry] || null })), skipped: out.plan.filter(p => p.error).map(p => ({ officer: p.officer, error: p.error })), discord: dres };
+    todo: pbTodo_({ officer: p.officer, to: p.to, from: p.from, newCs: p.newCs }), discordDone: !!(dres && dres.some(x => x.id === p.id && x.ok)), dpJob: jobs[p.entry] || null })), skipped: out.plan.filter(p => p.error).map(p => ({ officer: p.officer, error: p.error })), discord: dres, ann: annRes };
   if (warning) v.warning = warning;
   return v;
 }
