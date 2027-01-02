@@ -21,7 +21,7 @@
  */
 
 // Bump when the website needs something new from this file. admin.html warns if this is behind.
-const BACKEND_VERSION = 238;
+const BACKEND_VERSION = 239;
 
 const PROPS_ = PropertiesService.getScriptProperties();
 const CONFIG_SHEET_ = "Portal Config";
@@ -6977,18 +6977,19 @@ function annBuild_(list, kind, qi) {
   const line = o => (o.oldCs ? o.oldCs + " | " : "") + (ANN_ABBR_[o.fromIdx] || "") + " " + nm(o) + " | LSPD  →  " + (o.id ? "<@" + o.id + ">" : "");
   const Q = ANN_QUOTES_[qi] || ANN_QUOTES_[0], quote = "> **" + Q[0] + "**" + (Q[1] ? "\n> *" + Q[1] + "*" : "");
   const T = c => ({ type: 10, content: c }), SEP = { type: 14, divider: true, spacing: 1 };
+  const GAP = "\n-# \u200b\n";   // a small gap between officers (an empty line of Discord's small text)
   let head = [], secs = [], foot = [];
   if (kind === "prob") {
     const po = list.filter(o => o.fromIdx === 0).sort((a, b) => num(a.oldCs) - num(b.oldCs));
     head = [T("**Congratulations to the following officer" + (po.length === 1 ? "" : "s") + " for successfully completing all training requirements!**")];
-    secs = [T("### Probationary Move Up\n-# PO  →  PO2\n" + po.map(line).join("\n"))];
+    secs = [T("### Probationary Move Up\n-# PO  →  PO2\n" + po.map(line).join(GAP))];
     foot = [T(quote), T("**Welcome to full duty!**\nEveryone (<@&" + ANN_ROLE_ + ">), please join us in congratulating them and wishing them the best as they hit the streets. Stay safe out there!"), T("*__Signed,__*\n**LSPD FTO Command**")];
   } else {
     const cats = [["Command Promotions", i => i >= 7], ["Supervisory Promotions", i => i >= 4 && i <= 6], ["Supervisor in Training", i => i === 3], ["Officer Promotions", i => i <= 2]];
     head = [T("Congratulations to all the officers below that have dedicated time and effort to our department. Your efforts do not go unnoticed, and I am extremely happy to see you continue moving up the ranks. These promotions and your new ranks mean increased responsibilities, and the standards to which you are being held accountable also go up.\n\n**All, join me in congratulating these officers on their well-deserved promotions!**")];
     cats.forEach(([title, test]) => { const C = list.filter(o => test(o.fromIdx + 1)); if (!C.length) return;
       const steps = [...new Set(C.map(o => o.fromIdx))].sort((a, b) => b - a);
-      secs.push(T("### " + title + "\n" + steps.map(f => "-# " + String(ANN_LBL_[f] || "").toUpperCase() + "  →  " + String(ANN_LBL_[f + 1] || "").toUpperCase() + "\n" + C.filter(o => o.fromIdx === f).sort((a, b) => num(a.oldCs) - num(b.oldCs)).map(line).join("\n")).join("\n\n"))); });
+      secs.push(T("### " + title + "\n" + steps.map(f => "-# " + String(ANN_LBL_[f] || "").toUpperCase() + "  →  " + String(ANN_LBL_[f + 1] || "").toUpperCase() + "\n" + C.filter(o => o.fromIdx === f).sort((a, b) => num(a.oldCs) - num(b.oldCs)).map(line).join(GAP)).join("\n\n"))); });
     foot = [T(quote), T("-# If you think that you have met the requirements but we might have missed you, or forgot to log the reports on Discord, please open a <#" + ANN_TICKET_CH_ + "> and one of our COMMAND+ members will gladly assist you (Supervisor+ open a High Command Ticket). Before you do that, make sure you review the Promotion Guidelines."),
       T("<@&" + ANN_ROLE_ + ">\n\n*__Signed,__*\n**__LSPD Executive Oversight High Command Team & Command Team__**")];
   }
