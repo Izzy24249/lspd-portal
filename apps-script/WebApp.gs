@@ -21,7 +21,7 @@
  */
 
 // Bump when the website needs something new from this file. admin.html warns if this is behind.
-const BACKEND_VERSION = 234;
+const BACKEND_VERSION = 235;
 
 const PROPS_ = PropertiesService.getScriptProperties();
 const CONFIG_SHEET_ = "Portal Config";
@@ -5525,7 +5525,7 @@ function handleAdmin_(d) {
   if (a === "acctVoice") return voiceForDevice_(d);
   if (a === "officerHome") return officerHome_(d);
   if (a === "promoBoard" || a === "promoCheck") return promoTrack_(d);
-  if (/^pb(Board|Nominate|Remove|Approve|Check|Rules|DiscordDone|DpRetry|Preview|Push|SyncKey|SyncKeys|SyncRevoke|PunRefresh)$/.test(a)) return pbHandle_(d);
+  if (/^pb(Board|Nominate|Remove|Approve|Check|Rules|DiscordDone|DpPush|DpRetry|Preview|Push|SyncKey|SyncKeys|SyncRevoke|PunRefresh)$/.test(a)) return pbHandle_(d);
   if (a === "dpSync") return dpSync_(d);
   if (a === "rbReport") return rbReport_(d);
   if (a === "dpCadets") return cdScanSave_(d);
@@ -7000,8 +7000,14 @@ function pbHandle_(d) {
   } else if (a === "pbDiscordDone") {
     if (!A.editor && !A.hc) return { ok: false, error: "Only High Command can tick these off." };
     return withLock_(() => { const e = pbEntries_().find(x => x.entry === str_(d.entry)); if (e) pbSheet_().getRange(e.row, 17).setValue(d.on === false ? "" : cellSafe_("Done by " + A.who));
-      let job = null; if (e) job = d.on === false ? dpJobPub_(dpJobsAll_().find(x => x.id === e.entry)) : dpJobAdd_(e, A.who);   // un-ticking Discord no longer cancels the Data Link move (it's queued at push)
+      const job = e ? dpJobPub_(dpJobsAll_().find(x => x.id === e.entry)) : null;   // the Data Link move is its own step now (pbDpPush, the green light on the board)
       return { ok: true, dpJob: job }; });
+  } else if (a === "pbDpPush") {   // the green light: queue the Data Link roster moves for these promotions
+    if (!A.editor && !A.hc) return { ok: false, error: "Only High Command can push to the Data Link." };
+    if (!dpKeys_().length) return { ok: false, error: "The Data Link sync isn't set up yet (make a sync key on the promotion board first)." };
+    const want = (Array.isArray(d.entries) ? d.entries : []).map(str_).slice(0, 60);
+    return withLock_(() => { const E = pbEntries_(), jobs = {}; want.forEach(en => { const e = E.find(x => x.entry === en); if (!e || e.status !== "promoted") return; const j = dpJobAdd_(e, A.who); if (j) jobs[en] = j; });
+      return { ok: true, jobs: jobs, queued: Object.keys(jobs).length }; });
   } else if (a === "pbDpRetry") {
     if (!A.editor && !A.hc) return { ok: false, error: "Only High Command can do this." };
     return withLock_(() => { const J = dpJobsAll_(), j = J.find(x => x.id === str_(d.entry)); if (!j) return { ok: false, error: "That Data Link update isn't in the queue any more." };
@@ -7079,11 +7085,10 @@ function pbPush_(A, discord) {
   if (discord && out.done.length && PROPS_.getProperty("BOT_TOKEN")) {
     try { dres = pbDiscordApply_(out.done, A); } catch (e) { dres = [{ id: "", officer: "", notes: ["Discord: " + errMsg_(e)] }]; }
   }
-  // the Data Link roster move is queued for EVERY pushed officer straight away (it doesn't wait for Discord any more)
+  // the Data Link roster move waits for High Command's green light on the board (PUSH TO DATA LINK), once Discord is done
   const okIds = (dres || []).filter(x => x.ok).map(x => x.id), jobs = {};
-  try { withLock_(() => { const E = pbEntries_(), pb = pbSheet_(); out.done.forEach(p => { const e = E.find(x => x.entry === p.entry); if (!e) return;
-    if (okIds.indexOf(p.id) !== -1) pb.getRange(e.row, 17).setValue(cellSafe_("Done by the MDT bot (pushed by " + A.who + ")"));
-    try { jobs[p.entry] = dpJobAdd_(e, A.who); } catch (e2) {} }); return { ok: true }; }); } catch (e) {}
+  if (okIds.length) try { withLock_(() => { const E = pbEntries_(), pb = pbSheet_(); out.done.forEach(p => { const e = E.find(x => x.entry === p.entry); if (!e) return;
+    pb.getRange(e.row, 17).setValue(cellSafe_("Done by the MDT bot (pushed by " + A.who + ")")); }); return { ok: true }; }); } catch (e) {}
   // small reply: the MDT shows the result straight away and reloads the board in the background
   const v = { ok: true, pushed: out.done.length, done: out.done.map(p => ({ id: p.id, entry: p.entry, officer: p.officer, from: p.from, to: p.to, fromIdx: rankIndex_(p.from) === -1 ? null : rankIndex_(p.from), oldCs: p.oldCs, newCs: p.newCs, at: p.at,
     todo: pbTodo_({ officer: p.officer, to: p.to, from: p.from, newCs: p.newCs }), discordDone: !!(dres && dres.some(x => x.id === p.id && x.ok)), dpJob: jobs[p.entry] || null })), skipped: out.plan.filter(p => p.error).map(p => ({ officer: p.officer, error: p.error })), discord: dres };

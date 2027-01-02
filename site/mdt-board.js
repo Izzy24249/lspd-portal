@@ -133,7 +133,7 @@
       (B.me.hc ? '<footer><button class="btn pbx-push' + (ap.length ? "" : " off") + '" data-pbpush>🎖️ PUSH ' + ap.length + " PROMOTION" + (ap.length === 1 ? "" : "S") + "</button><small>Updates the roster, highest ranks first.</small></footer>"
         : '<footer><small>' + (ap.length ? ap.length + " approved, waiting for High Command to push." : "High Command approves and pushes promotions.") + "</small></footer>") +
       "</section></div>";
-    h += followUps() + unlinkedHTML();
+    h += progHTML() + followUps() + unlinkedHTML();
     return h;
   }
   // Data Link sync status (the browser add-on that reads portal.vanitydesigns.cloud)
@@ -244,6 +244,26 @@
       if (!PEND) call("pbBoard", {}).then(r => { if (r && r.ok) M().draw(); });
     }, 10000);
   }
+  // ---------- after a push: 1 Roster → 2 Discord → 3 Data Link (the green light) ----------
+  function progHTML() {
+    const L = lastBatch(); if (!L.length) return "";
+    const n = L.length, dsc = L.filter(r => r.discord).length, jobs = L.filter(r => r.dpJob), st = k => jobs.filter(r => r.dpJob.st === k).length;
+    const dpDone = st("done"), dpFail = st("failed"), dpWork = st("working"), dpWait = st("queued"), allDp = jobs.length === n && dpDone === n;
+    if (allDp && Date.now() - L[0].at > 24 * 36e5) return "";
+    const can = B.me.hc || B.me.editor, discOk = dsc === n, pct = x => Math.round(100 * x / n);
+    const step = (no, cls, icon, title, sub, bar, extra) => '<div class="pbp-step ' + cls + '"><span class="pbp-no">' + (cls === "ok" ? "✓" : no) + '</span><div><b>' + icon + " " + title + "</b><small>" + sub + "</small>" +
+      (bar != null ? '<div class="pbp-bar"><i style="width:' + bar + '%"></i></div>' : "") + (extra || "") + "</div></div>";
+    let dl;
+    if (jobs.length) dl = step(3, allDp ? "ok" : dpFail ? "bad" : "run", "🤖", "Data Link roster", allDp ? "All " + n + " moved on the Data Link." : dpDone + " of " + n + " done" + (dpWork ? " · " + dpWork + " updating now" : "") + (dpWait ? " · " + dpWait + " waiting for the add-on" : "") + (dpFail ? " · " + dpFail + " couldn't finish (RETRY below)" : "") + (jobs.length < n ? " · " + (n - jobs.length) + " not sent" : ""), pct(dpDone),
+      jobs.length < n && can ? '<button class="pbx-btn go pbp-go" data-pbdppush>🟢 SEND THE REST · ' + (n - jobs.length) + "</button>" : "");
+    else if (!B.dp) dl = step(3, "off", "🤖", "Data Link roster", "The Data Link sync isn't set up, so this step is skipped. Move them on the Data Link by hand.", null);
+    else if (!discOk) dl = step(3, "lock", "🔒", "Data Link roster", "Locked until Discord is done for everyone (" + (n - dsc) + " left)." + (can ? "" : ""), null,
+      can ? '<button class="pbx-btn ghost pbp-any" data-pbdppush="any">Push to the Data Link anyway</button>' : "");
+    else dl = step(3, "go", "🟢", "Data Link roster", "Green light: the roster and Discord are done for all " + n + ".", null, can ? '<button class="pbx-btn go pbp-go" data-pbdppush>🟢 PUSH TO DATA LINK · ' + n + "</button>" : '<small class="pbp-who">High Command pushes this.</small>');
+    return '<div class="pbp"><div class="pbp-h"><b>🎖️ PROMOTION PROGRESS</b><small>' + n + " officer" + (n === 1 ? "" : "s") + " pushed " + day(L[0].at) + "</small></div><div class=\"pbp-steps\">" +
+      step(1, "ok", "🗂️", "Roster", "All " + n + " moved on the LSPD roster.", null) +
+      step(2, discOk ? "ok" : "run", "💬", "Discord", discOk ? "Nicknames and rank roles done for all " + n + "." : dsc + " of " + n + " done. Finish the rest in the to-do list below, then tick them off.", pct(dsc)) + dl + "</div></div>";
+  }
   function followUps() {
     const rec = B.recent || []; if (!rec.length) return "";
     if (rec.some(r => r.dpJob && (r.dpJob.st === "queued" || r.dpJob.st === "working"))) setTimeout(dpWatch, 0);
@@ -251,7 +271,7 @@
     const lb = lastBatch();
     return '<div class="sect"><span class="lbl">Recent promotions · Discord to-do</span>' + (lb.length ? '<button class="pbx-btn go ann-btn" data-pbann>📋 FRIDAY ANNOUNCEMENT · ' + lb.length + "</button>" : "") +
       (lb.some(r => annIdx(r) === 0) ? '<button class="pbx-btn ghost ann-btn" data-pbann="prob" title="PO → PO II during the week">📋 PROBATIONARY MOVE UP · ' + lb.filter(r => annIdx(r) === 0).length + "</button>" : "") + '</div><div class="pbx-fu">' +
-      '<p class="pbx-fu-h">' + (pend.length ? "Until the bot is approved, someone with Discord permissions updates each officer's name tag and rank role by hand. Tick each one off when it's done." : "All caught up. Every recent promotion has been updated in Discord.") + "</p>" +
+      '<p class="pbx-fu-h">' + (pend.length ? "The MDT bot does the name tags and rank roles when you push. Anyone it couldn't finish is below: update them by hand in Discord and tick each one off." : "All caught up. Every recent promotion has been updated in Discord.") + "</p>" +
       rec.map(r => '<div class="pbx-fr' + (r.discord ? " done" : "") + '"><div><b>' + esc(r.officer.replace(/^.*\|\s*/, "")) + "</b><small>" + esc(r.from) + " → " + esc(r.to) + " · " + day(r.at) + (r.oldCs || r.newCs ? " · " + esc(r.oldCs || "—") + " → " + esc(r.newCs || "—") : "") + "</small></div>" +
         '<button class="pbx-nick" data-copy="' + esc(r.todo.nick) + '" data-what="Nickname" title="Copy nickname"><span>' + esc(r.todo.nick) + "</span><em>COPY</em></button>" +
         '<div class="pbx-roles"><span class="rm">− ' + esc(r.todo.remove) + '</span><span class="ad">+ ' + esc(r.todo.add) + "</span></div>" +
@@ -336,7 +356,7 @@
         ((r.done || []).length ? '<div class="pbx-plan">' + r.done.map(p => '<div><b>' + esc(p.officer.replace(/^.*\|\s*/, "")) + "</b><span>" + esc(p.from) + " → " + esc(p.to) + "</span><em>" + esc(p.oldCs || "—") + " → <b>" + esc(p.newCs || "—") + "</b></em></div>").join("") + "</div>" : "") +
         ((r.skipped || []).length ? '<div class="pbx-plan">' + r.skipped.map(s => '<div class="bad"><b>' + esc(s.officer) + "</b><em>✕ " + esc(s.error) + "</em></div>").join("") + "</div>" : "") +
         (r.discord ? '<div class="ob-sec" style="text-align:left"><h4>DISCORD</h4><div class="pbx-dsc">' + r.discord.map(x => '<div class="' + (x.ok ? "" : "bad") + '"><b>' + esc(String(x.officer || "").replace(/^.*\|\s*/, "")) + "</b><span>" + (x.nickOk ? "✓ " + esc(x.nick) : "✕ nickname") + " · " + (x.removed ? "− " + x.removed + " old role" + (x.removed === 1 ? "" : "s") + " · " : "") + (x.added ? "✓ rank role" : "✕ rank role") + "</span>" + (x.notes && x.notes.length ? "<em>" + esc(x.notes.join(" · ")) + "</em>" : "") + "</div>").join("") + "</div></div>" : "") +
-        ((r.done || []).some(p => p.dpJob) ? '<p style="font-size:13px">🤖 Data Link roster: ' + r.done.filter(p => p.dpJob).length + " move" + (r.done.filter(p => p.dpJob).length === 1 ? "" : "s") + " queued. The add-on does them in a command member's browser; progress shows under each officer in Recent promotions.</p>" : "") +
+        '<p style="font-size:13px">🤖 Next: when Discord is done for everyone, the <b>Promotion progress</b> panel on the board gives you the green light to <b>PUSH TO DATA LINK</b>.</p>' +
         '<p style="font-size:13px">Next: post the announcement.' + (r.discord && r.discord.every(x => x.ok) ? " Discord is done for everyone." : " Anyone Discord couldn't finish stays on the to-do list under the board.") + '</p><div style="display:flex;gap:10px;justify-content:center;flex-wrap:wrap"><button class="btn pbx-push" id="pbAnnNow">📋 FRIDAY ANNOUNCEMENT</button>' + ((r.done || []).some(p => annIdx(p) === 0) ? '<button class="btn ghost" id="pbProbNow">📋 PROBATIONARY MOVE UP</button>' : "") + '<button class="btn ghost" data-close>DONE</button></div></div>';
       const an = m.querySelector("#pbAnnNow"); if (an) an.onclick = () => copyAnn((r.done || []).map(p => Object.assign({}, p)));
       const pn = m.querySelector("#pbProbNow"); if (pn) pn.onclick = () => copyAnn((r.done || []).map(p => Object.assign({}, p)), "prob");
@@ -393,8 +413,16 @@
         () => { Object.assign(it, was); recount(o); }, r => { if (r.by) it.by = r.by; });
       return; }
     const dn = t.closest("[data-pbdone]"); if (dn) { const [en, on] = dn.dataset.pbdone.split("|"), r0 = (B.recent || []).find(x => x.entry === en); if (!r0) return; const was = r0.discord;
-      quick("pbDiscordDone", { entry: en, on: on === "1" }, () => { r0.discord = on === "1" ? "Done" : ""; if (on === "1" && B.dp && r0.newCs) r0.dpJob = { st: "queued" }; else if (on !== "1" && r0.dpJob && r0.dpJob.st !== "done") r0.dpJob = null; }, () => { r0.discord = was; },
-        r => { r0.dpJob = r.dpJob || null; M().draw(); if (r.dpJob) dpWatch(); }); return; }
+      quick("pbDiscordDone", { entry: en, on: on === "1" }, () => { r0.discord = on === "1" ? "Done" : ""; }, () => { r0.discord = was; },
+        r => { if (r.dpJob) r0.dpJob = r.dpJob; M().draw(); }); return; }
+    const dpp = t.closest("[data-pbdppush]"); if (dpp) {
+      const L = lastBatch().filter(r => !r.dpJob || r.dpJob.st === "failed"), go = () => { dpp.disabled = true; dpp.textContent = "SENDING…";
+        const was = L.map(r => r.dpJob); quick("pbDpPush", { entries: L.map(r => r.entry) }, () => { L.forEach(r => { r.dpJob = { st: "queued" }; }); }, () => { L.forEach((r, i) => { r.dpJob = was[i]; }); },
+          r => { L.forEach(x => { x.dpJob = (r.jobs || {})[x.entry] || x.dpJob; }); M().toast("🤖 " + (r.queued || 0) + " Data Link move" + (r.queued === 1 ? "" : "s") + " sent to the add-on."); M().draw(); dpWatch(); }); };
+      if (!L.length) return;
+      if (dpp.dataset.pbdppush === "any") { const k = M().modal('<h3 style="font:700 22px Barlow Condensed,sans-serif;letter-spacing:.04em">🔒 Discord isn\'t finished</h3><p style="color:var(--mute);font-size:14px">' + lastBatch().filter(r => !r.discord).length + " officer(s) still need their Discord name tag or roles. Push them to the Data Link anyway?</p>" +
+        '<div style="display:flex;gap:10px;justify-content:flex-end"><button class="btn ghost" data-close>CANCEL</button><button class="btn" id="pbDpAny">PUSH ANYWAY</button></div>'); k.querySelector("#pbDpAny").onclick = () => { k.hidden = true; go(); }; return; }
+      go(); return; }
     const rt = t.closest("[data-dpretry]"); if (rt) { const r0 = (B.recent || []).find(x => x.entry === rt.dataset.dpretry); if (!r0) return; const was = r0.dpJob;
       quick("pbDpRetry", { entry: r0.entry }, () => { r0.dpJob = { st: "queued" }; }, () => { r0.dpJob = was; }, r => { r0.dpJob = r.dpJob || r0.dpJob; M().draw(); dpWatch(); }); return; }
     if (t.closest("[data-pbpush]")) { push(); return; }

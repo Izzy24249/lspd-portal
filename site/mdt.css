@@ -1373,3 +1373,21 @@ button.pbx-box:hover{border-color:var(--green)}
 .pbx-dr{grid-column:2;display:flex;gap:8px;flex-wrap:wrap;font-size:12px} .pbx-dr > span{display:inline-flex;gap:5px;flex-wrap:wrap;align-items:center}
 .pbx-dr span span{padding:1px 7px;border-radius:999px;font-weight:600} .pbx-dr .rm span{background:rgba(255,93,108,.14);color:#ffb3ba} .pbx-dr .ad span{background:rgba(56,211,159,.14);color:#8ff0c8} .pbx-dr .ad span.has{opacity:.6}
 @media (max-width:620px){.pbx-dsc > div{grid-template-columns:1fr}.pbx-dsc em,.pbx-dr{grid-column:1}}
+/* promotion board: after a push, 1 Roster → 2 Discord → 3 Data Link (the green light) */
+.pbp{border:1px solid var(--line2);border-radius:14px;padding:14px 16px;margin-bottom:16px;background:linear-gradient(160deg,rgba(232,181,74,.06),rgba(255,255,255,.01));display:grid;gap:12px}
+.pbp-h{display:flex;gap:10px;align-items:baseline;flex-wrap:wrap} .pbp-h b{font:700 15px "Barlow Condensed",sans-serif;letter-spacing:.14em} .pbp-h small{color:var(--mute);font-size:12.5px}
+.pbp-steps{display:grid;grid-template-columns:repeat(3,1fr);gap:10px}
+.pbp-step{display:flex;gap:10px;align-items:flex-start;padding:11px 12px;border-radius:11px;border:1px solid var(--line2);background:rgba(255,255,255,.02);position:relative}
+.pbp-step > div{display:grid;gap:5px;min-width:0;flex:1} .pbp-step b{font-size:13.5px} .pbp-step small{color:var(--mute);font-size:12.5px;line-height:1.4}
+.pbp-no{flex:none;width:26px;height:26px;border-radius:50%;display:grid;place-items:center;font:700 12px Inter,sans-serif;border:2px solid var(--line2);color:var(--mute)}
+.pbp-step.ok{border-color:rgba(56,211,159,.45);background:rgba(56,211,159,.06)} .pbp-step.ok .pbp-no{background:#38d39f;border-color:#38d39f;color:#04140d}
+.pbp-step.run{border-color:rgba(232,181,74,.45)} .pbp-step.run .pbp-no{border-color:var(--amber);color:var(--amber)}
+.pbp-step.bad{border-color:rgba(255,93,108,.5);background:rgba(255,93,108,.06)} .pbp-step.bad .pbp-no{border-color:#ff5d6c;color:#ff8c98}
+.pbp-step.lock{opacity:.75} .pbp-step.off{opacity:.6}
+.pbp-step.go{border-color:#38d39f;background:rgba(56,211,159,.1);box-shadow:0 0 0 3px rgba(56,211,159,.12),0 0 26px rgba(56,211,159,.22);animation:pbpGlow 2.2s ease-in-out infinite} .pbp-step.go .pbp-no{border-color:#38d39f;color:#38d39f}
+@keyframes pbpGlow{50%{box-shadow:0 0 0 3px rgba(56,211,159,.2),0 0 34px rgba(56,211,159,.38)}}
+.pbp-bar{height:6px;border-radius:99px;background:rgba(255,255,255,.08);overflow:hidden} .pbp-bar i{display:block;height:100%;background:linear-gradient(90deg,#e8b54a,#38d39f);border-radius:99px;transition:width .4s}
+.pbp-step.ok .pbp-bar i{background:#38d39f}
+.pbp-go{justify-self:start;margin-top:2px;background:#38d39f!important;border-color:#38d39f!important;color:#04140d!important;font-weight:800} .pbp-any{justify-self:start;font-size:11px}
+.pbp-who{font-style:italic}
+@media (max-width:860px){.pbp-steps{grid-template-columns:1fr}}
