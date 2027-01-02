@@ -262,7 +262,7 @@
     else dl = step(3, "go", "🟢", "Data Link roster", "Discord is done for all " + n + ", but the Data Link moves weren't started.", null, can ? '<button class="pbx-btn go pbp-go" data-pbdppush>🟢 PUSH TO DATA LINK · ' + n + "</button>" : '<small class="pbp-who">High Command pushes this.</small>');
     return '<div class="pbp"><div class="pbp-h"><b>🎖️ PROMOTION PROGRESS</b><small>' + n + " officer" + (n === 1 ? "" : "s") + " pushed " + day(L[0].at) + "</small></div><div class=\"pbp-steps\">" +
       step(1, "ok", "🗂️", "Roster", "All " + n + " moved on the LSPD roster.", null) +
-      step(2, discOk ? "ok" : "run", "💬", "Discord", discOk ? "Nicknames, then rank roles, done for all " + n + "." : dsc + " of " + n + " done (nickname first, then roles). Retry the rest, or fix them by hand in the to-do list below and tick them off: their Data Link move starts when they're done.", pct(dsc),
+      step(2, discOk ? "ok" : "run", "💬", "Discord", discOk ? "Nicknames, then rank roles, done for all " + n + "." : dsc + " of " + n + " done (nickname first, then roles). " + (L.some(r => !r.discord && r.auto && r.auto.live) || L.some(r => !r.discord && !r.auto) ? "🤖 The MDT keeps retrying the rest by itself every 10 minutes" + (L.filter(r => r.auto).length ? " (try " + Math.max(...L.filter(r => r.auto).map(r => r.auto.n)) + " of " + (L.find(r => r.auto).auto.max) + ")" : "") + ", or retry now." : "Automatic retries are used up: retry now, or fix them by hand below and tick them off.") + " Their Data Link move starts when they're done.", pct(dsc),
         can ? '<button class="pbx-btn go pbp-go" data-pbdretry="' + esc(L.filter(r => !r.discord).map(r => r.entry).join(",")) + '">🤖 RETRY DISCORD · ' + (n - dsc) + "</button>" : "") + dl + "</div></div>";
   }
   function followUps() {
@@ -276,6 +276,7 @@
       rec.map(r => '<div class="pbx-fr' + (r.discord ? " done" : "") + '"><div><b>' + esc(r.officer.replace(/^.*\|\s*/, "")) + "</b><small>" + esc(r.from) + " → " + esc(r.to) + " · " + day(r.at) + (r.oldCs || r.newCs ? " · " + esc(r.oldCs || "—") + " → " + esc(r.newCs || "—") : "") + "</small></div>" +
         '<button class="pbx-nick" data-copy="' + esc(r.todo.nick) + '" data-what="Nickname" title="Copy nickname"><span>' + esc(r.todo.nick) + "</span><em>COPY</em></button>" +
         '<div class="pbx-roles"><span class="rm">− ' + esc(r.todo.remove) + '</span><span class="ad">+ ' + esc(r.todo.add) + "</span></div>" +
+        (!r.discord && r.auto ? '<small class="pbx-auto-r">' + (r.auto.live ? "🤖 Auto-retrying (" + r.auto.n + "/" + r.auto.max + ")" : "🤖 Auto-retries used up") + (r.auto.why ? " · last: " + esc(r.auto.why) : "") + "</small>" : "") +
         (canTick && !r.discord ? '<button class="pbx-btn go" data-pbdretry="' + esc(r.entry) + '" title="Have the MDT bot try the nickname and roles again">🤖 RETRY</button>' : "") +
         (canTick ? '<button class="pbx-btn ' + (r.discord ? "on" : "ghost") + '" data-pbdone="' + esc(r.entry) + "|" + (r.discord ? 0 : 1) + '">' + (r.discord ? "✓ DONE" : "MARK DONE") + "</button>" : '<span class="pbx-wait">' + (r.discord ? "✓ Done" : "Pending") + "</span>") +
         dpChip(r, canTick) + "</div>").join("") + "</div>";

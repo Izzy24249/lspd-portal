@@ -21,7 +21,7 @@
  */
 
 // Bump when the website needs something new from this file. admin.html warns if this is behind.
-const BACKEND_VERSION = 244;
+const BACKEND_VERSION = 245;
 
 const PROPS_ = PropertiesService.getScriptProperties();
 const CONFIG_SHEET_ = "Portal Config";
@@ -452,6 +452,7 @@ function warmRosters(opts) {
     step("ribbons", () => ribbonStats_(true));
     step("duty timer", () => { if (dutyCfg_().on) dutyTrigger_(true); });
     step("temp roles", () => { if (PROPS_.getProperty("BOT_TOKEN")) trSweep_(); });
+    step("promotion discord retry", () => { pbDiscordAuto_(null); });
     step("punishments", () => { if (PROPS_.getProperty("BOT_TOKEN")) punAll_(false); });           // copy on the website itself (only when something changed)
   }
   const total = Date.now() - t0;
@@ -6872,8 +6873,9 @@ function pbView_(acct, A) {
   const ranks = []; for (let i = 0; i < PB_TOP_; i++) { const ru = pbRule_(R, i); ranks.push({ idx: i, name: RANKS_[i], next: RANKS_[i + 1], abbr: PB_ABBR_[i], open: open[i + 1] || 0, rule: ru,
     doc: ((L.ranks || []).find(x => x.idx === i) || { reqs: [] }).reqs.map(q => ({ t: q.t, auto: q.auto ? q.auto.type : "" })) }); }
   const JOBS = {}; dpJobsAll_().forEach(j => JOBS[j.id] = j);
+  const DR = pbDr_();
   const recent = E.filter(e => e.status === "promoted" && e.doneAt > now - 30 * 864e5).sort((a, b) => b.doneAt - a.doneAt).slice(0, 40)
-    .map(e => ({ entry: e.entry, id: e.id, officer: e.officer, from: e.from, to: e.to, fromIdx: e.fromIdx, at: e.doneAt, newCs: e.newCs, oldCs: e.callsign, result: e.result, discord: e.discord, todo: pbTodo_(e), dpJob: dpJobPub_(JOBS[e.entry]) }));
+    .map(e => ({ entry: e.entry, id: e.id, officer: e.officer, from: e.from, to: e.to, fromIdx: e.fromIdx, at: e.doneAt, newCs: e.newCs, oldCs: e.callsign, result: e.result, discord: e.discord, todo: pbTodo_(e), dpJob: dpJobPub_(JOBS[e.entry]), auto: DR[e.entry] ? { n: DR[e.entry].n, max: PB_DR_MAX_, at: DR[e.entry].at, why: DR[e.entry].why, live: !e.discord && DR[e.entry].n < PB_DR_MAX_ && e.doneAt > now - 3 * 864e5 } : null }));
   const PP = pbPeriod_(now, PB_DEF_.days);
   const punInfo = { ok: !!PUN.ok, at: PUN.at || 0, why: PUN.why || "", stale: !!PUN.stale, partial: !!PUN.partial, days: PUN.days || PUN_DAYS_ };
   return { ok: true, pun: punInfo, dp: dpOn ? { at: DS.at, full: DS.full || 0, by: DS.by || "", officers: DS.officers || 0, onDuty: DS.onDuty || 0, matched: Object.keys(dpIds).length } : null, unlinked: unlinked, period: { start: PP.start, end: PP.end, review: PP.review, next: PP.next, last: PP.last }, me: { hc: A.hc, nominate: A.nominate, editor: A.editor, idx: A.idx, callsign: A.callsign, dpOwner: (() => { const own = PROPS_.getProperty("DP_OWNER"); return own ? own === acct.id : A.hc && dpKeys_().some(k => k.by === A.who); })() }, officers: officers, ranks: ranks, recent: recent, slotError: slotErr,
@@ -7029,6 +7031,24 @@ function annPost_(built, bannerB64, ch, test, wide) {
   }
   return { ok: true, url: first };
 }
+// ---- automatic Discord retries for promotions the push couldn't finish (rate limits, Discord hiccups) ----
+// the 10-minute timer tries again, up to PB_DR_MAX_ times over the next 3 days; done -> ticked off + Data Link move starts
+const PB_DR_MAX_ = 6;
+function pbDr_() { try { return JSON.parse(PROPS_.getProperty("PB_DRETRY") || "{}") || {}; } catch (e) { return {}; } }
+function pbDrPut_(R) { const now = Date.now(); Object.keys(R).forEach(k => { if (now - (R[k].at || 0) > 7 * 864e5) delete R[k]; }); PROPS_.setProperty("PB_DRETRY", JSON.stringify(R)); }
+function pbDrNote_(entries, res) { const R = pbDr_(), now = Date.now(); res.forEach(x => { const e = entries.find(p => p.id === x.id); if (!e) return; const k = e.entry; if (x.ok) { delete R[k]; return; } R[k] = { n: ((R[k] || {}).n || 0) + 1, at: now, why: clip_((x.notes || []).join(", "), 160) }; }); pbDrPut_(R); }
+function pbDiscordAuto_(A) {
+  if (!PROPS_.getProperty("BOT_TOKEN")) return 0;
+  const R = pbDr_(), now = Date.now(), who = A ? A.who : "the MDT (automatic retry)";
+  const E = pbEntries_().filter(e => e.status === "promoted" && !e.discord && e.doneAt > now - 3 * 864e5 && (R[e.entry] ? R[e.entry].n < PB_DR_MAX_ && now - (R[e.entry].at || 0) > 8 * 60e3 : now - e.doneAt < 864e5)).slice(0, 8);   // (pushes from the last day that never got a try are picked up too)
+  if (!E.length) return 0;
+  const list = E.map(e => ({ id: e.id, entry: e.entry, officer: e.officer, from: e.from, to: e.to, newCs: e.newCs, oldCs: e.callsign })), res = pbDiscordApply_(list, A || { who: who });
+  pbDrNote_(list, res);
+  const ok = res.filter(x => x.ok).map(x => x.id);
+  if (ok.length) withLock_(() => { const E2 = pbEntries_(), pb = pbSheet_(); list.filter(p => ok.indexOf(p.id) !== -1).forEach(p => { const e = E2.find(y => y.entry === p.entry); if (!e) return;
+    pb.getRange(e.row, 17).setValue(cellSafe_("Done by the MDT bot (automatic retry)")); try { dpJobAdd_(e, who); } catch (e2) {} }); return { ok: true }; });
+  return ok.length;
+}
 function pbTodo_(e) {
   const toIdx = rankIndex_(e.to), nm = cleanName_(e.officer.replace(/^.*\|\s*/, ""));
   return { nick: (e.newCs ? e.newCs + " | " : "") + (PB_ABBR_[toIdx] || "") + " " + nm + " | LSPD", add: e.to, remove: e.from };
@@ -7105,7 +7125,7 @@ function pbHandle_(d) {
     const want = (Array.isArray(d.entries) ? d.entries : [str_(d.entry)]).map(str_).filter(Boolean).slice(0, 20);
     const E = pbEntries_(), list = want.map(en => E.find(x => x.entry === en)).filter(e => e && e.status === "promoted" && !e.discord);
     if (!list.length) return { ok: true, results: [] };
-    const res = pbDiscordApply_(list.map(e => ({ id: e.id, entry: e.entry, officer: e.officer, from: e.from, to: e.to, newCs: e.newCs, oldCs: e.callsign })), A), out = [];
+    const L2 = list.map(e => ({ id: e.id, entry: e.entry, officer: e.officer, from: e.from, to: e.to, newCs: e.newCs, oldCs: e.callsign })), res = pbDiscordApply_(L2, A), out = []; try { pbDrNote_(L2, res); } catch (e) {}
     withLock_(() => { const E2 = pbEntries_(), pb = pbSheet_(); res.forEach(x => { const e = E2.find(y => y.id === x.id && list.some(l => l.entry === y.entry)); if (!e) return;
       let job = null; if (x.ok) { pb.getRange(e.row, 17).setValue(cellSafe_("Done by the MDT bot (retried by " + A.who + ")")); try { job = dpJobAdd_(e, A.who); } catch (e2) {} }
       out.push({ entry: e.entry, ok: !!x.ok, notes: x.notes || [], nick: x.nick, dpJob: job }); }); return { ok: true }; });
@@ -7214,6 +7234,10 @@ function pbPush_(A, discord, ann) {
       annRes = annPost_(annBuild_(L, kind, qi), ann.banner || "", ANN_CH_, false, ann.wide === true); if (annRes.ok) PROPS_.setProperty("ANN_LASTQ", String(qi)); else warning = "The announcement didn't post: " + annRes.error;
     } catch (e) { annRes = { ok: false, error: errMsg_(e) }; warning = "The announcement didn't post: " + errMsg_(e); }
   }
+  // anyone Discord rate-limited gets one quick second try right away; anything still unfinished is retried by the 10-minute timer
+  if (dres) { const rl = dres.filter(x => !x.ok && x.id && /rate limit/i.test((x.notes || []).join(" ")));
+    if (rl.length) { Utilities.sleep(6000); const again = pbDiscordApply_(out.done.filter(p => rl.some(x => x.id === p.id)), A); dres = dres.map(x => again.find(y => y.id === x.id) || x); }
+    try { pbDrNote_(out.done, dres.filter(x => x.id)); } catch (e) {} }
   // anyone whose nickname AND roles are done: ticked off the Discord to-do and their Data Link move starts by itself
   const okIds = (dres || []).filter(x => x.ok).map(x => x.id), jobs = {};
   if (okIds.length) try { withLock_(() => { const E = pbEntries_(), pb = pbSheet_(); out.done.forEach(p => { if (okIds.indexOf(p.id) === -1) return; const e = E.find(x => x.entry === p.entry); if (!e) return;
