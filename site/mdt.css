@@ -1323,3 +1323,16 @@ button.pbx-box:hover{border-color:var(--green)}
 .mf{border:1px solid #1d5878;border-radius:4px;background:linear-gradient(180deg,#0a2231,#060f18);margin:0 0 16px;overflow:hidden}.mf-h{display:flex;justify-content:space-between;padding:8px 14px;background:linear-gradient(90deg,rgba(28,116,152,.55),rgba(10,42,60,.2));color:#4fd8ff;font-weight:700}.mf-h b{color:#fff;font:700 18px "Barlow Condensed",sans-serif;letter-spacing:.04em}.mf>p{margin:0;padding:12px 14px;display:flex;flex-wrap:wrap;gap:10px;align-items:center}
 .mf>button{display:flex;flex-wrap:wrap;gap:3px 14px;align-items:center;width:100%;padding:11px 14px;border:0;border-top:1px solid #17415a;background:transparent;color:#d9f1fb;text-align:left;cursor:pointer;font:500 14px "JetBrains Mono",monospace}.mf>button:hover{background:rgba(79,216,255,.1)}.mf>button:focus-visible{outline:3px solid #ffc94d;outline-offset:-3px}.mf>button.hot{box-shadow:inset 4px 0 #ff4d5e}.mf em{font-style:normal;color:#4fd8ff}.mf>button b{font-size:16px;color:#fff}.mf>button span{color:#a9cddd;flex:1 1 180px;min-width:0;overflow-wrap:anywhere}.mf i{font-style:normal;font-weight:700;background:#b3101f;color:#fff;padding:1px 9px}.mf small{color:#a9cddd;font-size:13px}
 .rq-rs .pbx-btn{white-space:normal;text-align:left;height:auto;min-height:34px;padding-top:7px;padding-bottom:7px;line-height:1.35}
+/* promotion board: punishments from LSPD Utility (an active strike = not eligible) */
+.pbx-chip.pun{background:rgba(255,93,108,.18);color:#ffc2c8;border:1px solid rgba(255,93,108,.5);font-weight:700}
+.pbx-st.strike{background:rgba(255,93,108,.16);color:#ffb3ba;border:1px solid rgba(255,93,108,.5)}
+.pbx-miss.strike{color:#ff8c98;font-weight:600}
+.pbx-punbar{display:flex;gap:12px;align-items:center;padding:10px 14px;border-radius:12px;border:1px solid var(--line2);background:rgba(255,93,108,.05);margin-bottom:14px}
+.pbx-punbar > span{font-size:20px} .pbx-punbar > div{flex:1;min-width:0} .pbx-punbar b{display:block;font-size:14px} .pbx-punbar small{display:block;color:var(--mute);font-size:12.5px;margin-top:2px}
+.pbx-pun{display:grid;gap:6px;margin-top:7px}
+.pbx-pun > div{display:grid;grid-template-columns:auto auto 1fr;gap:3px 8px;align-items:baseline;padding:7px 10px;border-radius:9px;border:1px solid var(--line2);background:rgba(255,255,255,.02)}
+.pbx-pun > div.stk{border-color:rgba(255,93,108,.5);background:rgba(255,93,108,.07)} .pbx-pun > div.act{border-color:rgba(232,181,74,.45);background:rgba(232,181,74,.06)} .pbx-pun > div.old{opacity:.7}
+.pbx-pun b{font-size:13px} .pbx-pun code{font:600 11px "JetBrains Mono",monospace;color:var(--mute)}
+.pbx-pun span{justify-self:end;font:700 10.5px Inter,sans-serif;letter-spacing:.06em;color:var(--mute)} .pbx-pun .stk span{color:#ff8c98} .pbx-pun .act span{color:var(--amber)}
+.pbx-pun small{grid-column:1/-1;color:var(--mute);font-size:12px;line-height:1.4} .pbx-pun a{grid-column:1/-1;font-size:12px;color:var(--cyan);text-decoration:none}
+@media (max-width:560px){.pbx-pun > div{grid-template-columns:auto 1fr} .pbx-pun span{grid-column:1/-1;justify-self:start}}

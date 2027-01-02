@@ -21,7 +21,7 @@
  */
 
 // Bump when the website needs something new from this file. admin.html warns if this is behind.
-const BACKEND_VERSION = 227;
+const BACKEND_VERSION = 228;
 
 const PROPS_ = PropertiesService.getScriptProperties();
 const CONFIG_SHEET_ = "Portal Config";
@@ -450,7 +450,8 @@ function warmRosters(opts) {
     step("progression", () => { programs_(cfg).forEach(p => { if (p.on) promoCandidates_(true, p.id); }); promoSync_(); promoClearCache_(); programs_(cfg).forEach(p => { if (p.on) promoView_(false, p.id); }); });
     step("website copy", () => publishSnapshot_());
     step("ribbons", () => ribbonStats_(true));
-    step("duty timer", () => { if (dutyCfg_().on) dutyTrigger_(true); });           // copy on the website itself (only when something changed)
+    step("duty timer", () => { if (dutyCfg_().on) dutyTrigger_(true); });
+    step("punishments", () => { if (PROPS_.getProperty("BOT_TOKEN")) punAll_(false); });           // copy on the website itself (only when something changed)
   }
   const total = Date.now() - t0;
   console.log("warm: finished in " + total + "ms" + (stopped ? ", stopped before " + stopped : ""));
@@ -3942,7 +3943,7 @@ function acctProfile_(acct) {
     forms: (() => { try { const pr = { level: level }; return getConfig_().forms.filter(f => (f.accessTabs || []).length && formAllowed_(f, acct, pr)).map(f => f.id); } catch (e) { return []; } })() };
 }
 // "View the MDT as…" (Admin → MDT Preview): a 1-hour read-only session that sees exactly what that officer sees
-const PV_READ_ = { lbView: 1, deptRoster: 1, myCerts: 1, divCerts: 1, myDivision: 1, gearMdt: 1, divDisc: 1, divGear: 1, divSlots: 1, officerHome: 1, divMine: 1, myReportOpen: 1, cidMine: 1, cidList: 1, promoBoard: 1, pbBoard: 1, pbPreview: 1, obBoard: 1, obPreview: 1, unitView: 1, unitCheckScores: 1, notifList: 1, recordsSearch: 1, quickRef: 1, acctMe: 1, acctVoice: 1, divView: 1, divOverview: 1 };
+const PV_READ_ = { lbView: 1, deptRoster: 1, myCerts: 1, divCerts: 1, myDivision: 1, gearMdt: 1, divDisc: 1, divGear: 1, divSlots: 1, officerHome: 1, divMine: 1, myReportOpen: 1, cidMine: 1, cidList: 1, promoBoard: 1, pbBoard: 1, pbPreview: 1, pbPunRefresh: 1, obBoard: 1, obPreview: 1, unitView: 1, unitCheckScores: 1, notifList: 1, recordsSearch: 1, quickRef: 1, acctMe: 1, acctVoice: 1, divView: 1, divOverview: 1 };
 function previewOf_(token) {
   const t = offRead_(token, "PV"); if (!t) return null;
   const b = t.id.split(":"); return { id: b[0], level: LEVELS_.indexOf(b[1]) !== -1 ? b[1] : "", by: b.slice(2).join(":") };
@@ -5523,7 +5524,7 @@ function handleAdmin_(d) {
   if (a === "acctVoice") return voiceForDevice_(d);
   if (a === "officerHome") return officerHome_(d);
   if (a === "promoBoard" || a === "promoCheck") return promoTrack_(d);
-  if (/^pb(Board|Nominate|Remove|Approve|Check|Rules|DiscordDone|DpRetry|Preview|Push|SyncKey|SyncKeys|SyncRevoke)$/.test(a)) return pbHandle_(d);
+  if (/^pb(Board|Nominate|Remove|Approve|Check|Rules|DiscordDone|DpRetry|Preview|Push|SyncKey|SyncKeys|SyncRevoke|PunRefresh)$/.test(a)) return pbHandle_(d);
   if (a === "dpSync") return dpSync_(d);
   if (a === "rbReport") return rbReport_(d);
   if (a === "dpCadets") return cdScanSave_(d);
@@ -6838,8 +6839,14 @@ function pbView_(acct, A) {
   const links = {}; Object.keys(PROPS_.getProperties()).forEach(k => { const m = /^DLINK_(\d+)$/.exec(k); if (m) links[m[1]] = 1; });
   const unlinked = promoPeople_().filter(o => !links[o.id] && !dpIds[o.id] && !promoExempt_(o.rank)).map(o => ({ callsign: o.callsign, name: o.name, rank: o.trainee ? "Police Officer (Onboarding)" : o.rank, idx: o.idx }))
     .sort((a, b) => b.idx - a.idx || String(a.callsign).localeCompare(String(b.callsign)));
+  let PUN = { ok: false, by: {} }; try { PUN = punAll_(false); } catch (e0) { PUN = { ok: false, why: errMsg_(e0), by: {} }; }
   const officers = pbOfficers_().map(o => {
     const ev = pbEval_(o, R, L, checks[o.id], dutyOf, rep, now), e = active[o.id];
+    // punishments from the LSPD Utility posts: anything active or from the last 60 days; an active strike makes them not eligible
+    const pl = ((PUN.by || {})[o.id] || []).filter(x => x.active || now - x.at < 60 * 864e5), stk = pl.filter(x => x.active && x.strike);
+    if (PUN.ok) { ev.items.unshift({ key: "pb:strike", t: "No active strike", auto: "strike", need: 0, have: stk.length, done: !stk.length, list: pl });
+      ev.done = ev.items.filter(x => x.done).length; ev.total = ev.items.length; ev.ready = ev.items.every(x => x.done); ev.terminal = ev.items.filter(x => x.auto).every(x => x.done); }
+    ev.pun = pl; ev.strike = stk.length ? stk[0] : null;
     return Object.assign({ id: o.id, callsign: o.callsign, name: o.name, rank: o.rank, idx: o.idx, next: RANKS_[o.idx + 1], tigDays: o.tigDays, linked: !!links[o.id] || !!dpIds[o.id], dp: !!dpIds[o.id],
       canNominate: A.hc || o.idx + 1 < A.idx, entry: e ? { entry: e.entry, status: e.status, by: e.by, at: e.at, note: e.note, apBy: e.apBy, apAt: e.apAt } : null }, ev);
   });
@@ -6853,7 +6860,8 @@ function pbView_(acct, A) {
   const recent = E.filter(e => e.status === "promoted" && e.doneAt > now - 30 * 864e5).sort((a, b) => b.doneAt - a.doneAt).slice(0, 40)
     .map(e => ({ entry: e.entry, id: e.id, officer: e.officer, from: e.from, to: e.to, fromIdx: e.fromIdx, at: e.doneAt, newCs: e.newCs, oldCs: e.callsign, result: e.result, discord: e.discord, todo: pbTodo_(e), dpJob: dpJobPub_(JOBS[e.entry]) }));
   const PP = pbPeriod_(now, PB_DEF_.days);
-  return { ok: true, dp: dpOn ? { at: DS.at, full: DS.full || 0, by: DS.by || "", officers: DS.officers || 0, onDuty: DS.onDuty || 0, matched: Object.keys(dpIds).length } : null, unlinked: unlinked, period: { start: PP.start, end: PP.end, review: PP.review, next: PP.next, last: PP.last }, me: { hc: A.hc, nominate: A.nominate, editor: A.editor, idx: A.idx, callsign: A.callsign, dpOwner: (() => { const own = PROPS_.getProperty("DP_OWNER"); return own ? own === acct.id : A.hc && dpKeys_().some(k => k.by === A.who); })() }, officers: officers, ranks: ranks, recent: recent, slotError: slotErr,
+  const punInfo = { ok: !!PUN.ok, at: PUN.at || 0, why: PUN.why || "", stale: !!PUN.stale, partial: !!PUN.partial, days: PUN.days || PUN_DAYS_ };
+  return { ok: true, pun: punInfo, dp: dpOn ? { at: DS.at, full: DS.full || 0, by: DS.by || "", officers: DS.officers || 0, onDuty: DS.onDuty || 0, matched: Object.keys(dpIds).length } : null, unlinked: unlinked, period: { start: PP.start, end: PP.end, review: PP.review, next: PP.next, last: PP.last }, me: { hc: A.hc, nominate: A.nominate, editor: A.editor, idx: A.idx, callsign: A.callsign, dpOwner: (() => { const own = PROPS_.getProperty("DP_OWNER"); return own ? own === acct.id : A.hc && dpKeys_().some(k => k.by === A.who); })() }, officers: officers, ranks: ranks, recent: recent, slotError: slotErr,
     editors: A.editor ? R.editors : [], webhookId: A.editor ? R.webhookId : "", webhooks: A.editor ? getWebhooks_().map(w => ({ id: w.id, name: w.name })) : [], doc: L.doc, at: now };
 }
 function pbTodo_(e) {
@@ -6866,10 +6874,13 @@ function pbHandle_(d) {
   if (!A.view) return { ok: false, error: "The promotion board is for Lieutenants and above." };
   const id = str_(d.id), stamp = () => new Date(), clear = () => { try { CacheService.getScriptCache().removeAll(["promo_people", "rp_" + id]); } catch (e) {} };
   const find = () => pbOfficers_().find(o => o.id === id);
+  if (a === "pbPunRefresh") { const P = punAll_(true); return { ok: !!P.ok, error: P.ok ? "" : "Couldn't read the punishment posts: " + P.why + "." }; }
   if (a === "pbNominate") {
     if (!A.nominate) return { ok: false, error: "Only Lieutenants and above can put officers up for promotion." };
     const o = find(); if (!o) return { ok: false, error: "That officer isn't on the Personnel roster (or can't be promoted here)." };
     if (!A.hc && !(o.idx + 1 < A.idx)) return { ok: false, error: "You can only put officers up to a rank below your own. High Command can do this one." };
+    let stk = null; try { stk = ((punAll_(false).by || {})[id] || []).find(x => x.active && x.strike); } catch (e) {}
+    if (stk && !(A.hc && d.force)) return { ok: false, strike: true, error: o.name + " has an active " + stk.what + (stk.no ? " (case " + stk.no + ")" : "") + ", so they aren't eligible for promotion" + (A.hc ? "." : ". High Command can still put them up.") };
     const r = withLock_(() => {
       if (pbEntries_().some(e => e.id === id && (e.status === "nominated" || e.status === "approved"))) return { ok: false, error: "Already on the promotion list." };
       const en = Utilities.getUuid().slice(0, 8);
@@ -7686,6 +7697,53 @@ function rqPunish_(id) {
   const a = rqSearch_("content=" + id), b = rqSearch_("mentions=" + id); if (!a.ok) return { ok: false, why: a.why }; if (!b.ok) return { ok: false, why: b.why };
   const seen = {}, list = a.list.concat(b.list).filter(m => !seen[m.id] && (seen[m.id] = 1) && m.author && m.author.bot).map(m => rqPunParse_(m, id)).filter(Boolean), nos = {};
   return { ok: true, list: list.sort((x, y) => y.at - x.at).filter(x => !x.no || !nos[x.no] && (nos[x.no] = 1)).slice(0, 12), more: Math.max(a.total, b.total) > 25 };
+}
+// ---- every recent LSPD Utility punishment post, by member (the promotion board: an active strike = not eligible) ----
+// Read with Discord's message search as the MDT bot (newest first, last 120 days), cached 30 min and kept warm by the 10-minute timer.
+const PUN_DAYS_ = 120;
+function punMember_(m, t) {   // whose punishment is it: the Member line, else the old "[TYPE] Name - ID" title, else the first person mentioned
+  const line = /^\W*(member|officer|user|subject)\W{1,4}([^\n]*)/im.exec(t), id = x => { const k = /<@!?(\d{15,21})>|\b(\d{17,21})\b/.exec(str_(x)); return k ? (k[1] || k[2]) : ""; };
+  if (line && id(line[2])) return id(line[2]);
+  const ttl = /\[[A-Z_ ]{4,30}\][^\n]*?\b(\d{17,21})\b/.exec(t); if (ttl) return ttl[1];
+  const men = (m.mentions || []).map(x => str_(x.id)); return men[0] || "";
+}
+function punParse_(m, now) {
+  const t = rqText_(m).replace(/[*`_]/g, ""); if (!RQ_PUN_RE_.test(t)) return null;
+  const who = punMember_(m, t); if (!who) return null;
+  const p = rqPunParse_(m, who); if (!p) return null;
+  const exL = /^\W*expires?\W{1,4}([^\n]+)/im.exec(t), exS = exL ? exL[1] : "", ts = /<t:(\d{9,11})(?::\w)?>/.exec(exS);
+  let exp = ts ? Number(ts[1]) * 1000 : 0; if (!exp && exS && !/acknowledg/i.test(exS)) { const d = Date.parse(exS.replace(/\bat\b/i, " ")); if (d > 0) exp = d; }
+  const pending = !exp && /acknowledg/i.test(exS);
+  const body = t.split("\n").filter(l => !/^\W*(reason|notes?|update reason)\W/i.test(l)).join("\n");   // the reason's own words don't change the status
+  const off = /\b(inactive|expired|revoked|overturned|voided|appealed|cleared|removed)\b/i.test(body);
+  const dm = /(\d+)\s*-?\s*(day|d\b|week|w\b|month)/i.exec(p.len || ""), days = dm ? Number(dm[1]) * (/^w/i.test(dm[2]) ? 7 : /^m/i.test(dm[2]) ? 30 : 1) : 0, perm = /perm|indefinite|lifetime/i.test(p.len || "");
+  const active = !off && (exp ? exp > now : pending ? true : days ? p.at + days * 864e5 > now : perm ? true : now - p.at < 30 * 864e5);
+  return { id: who, no: p.no, what: p.what, reason: clip_(p.reason, 160), len: p.len, at: p.at, exp: exp, pending: pending, off: off, active: active, strike: /strike/i.test(p.what), url: p.url };
+}
+function snowAt_(ms) {   // the smallest Discord ID made at that time: (ms - Discord epoch) * 2^22, in exact decimal (too big for a JS number)
+  let d = String(Math.max(0, Math.floor(ms) - 1420070400000)).split("").map(Number);
+  for (let k = 0; k < 22; k++) { let c = 0; for (let i = d.length - 1; i >= 0; i--) { const v = d[i] * 2 + c; d[i] = v % 10; c = v > 9 ? 1 : 0; } if (c) d.unshift(1); }
+  return d.join("");
+}
+function punAll_(fresh) {
+  const key = "pun_all", hit = bigGet_(key); let old = null; if (hit) { try { old = JSON.parse(hit); } catch (e) {} }
+  if (old && !fresh && Date.now() - old.at < 30 * 60e3) return old;
+  if (!PROPS_.getProperty("BOT_TOKEN")) return { ok: false, why: "no MDT bot token is saved", by: {} };
+  const now = Date.now(), minId = snowAt_(now - PUN_DAYS_ * 864e5), seen = {}, by = {};
+  let off = 0, total = 0, err = "";
+  for (let pg = 0; pg < 12; pg++) {
+    const r = rqSearch_("author_type=bot&content=" + encodeURIComponent("Punishment") + "&min_id=" + minId + "&offset=" + off);
+    if (!r.ok) { err = r.why; break; }
+    total = r.total; const L = r.list; if (!L.length) break;
+    L.forEach(m => { if (seen[m.id]) return; seen[m.id] = 1; const p = punParse_(m, now); if (p) (by[p.id] = by[p.id] || []).push(p); });
+    off += 25; if (off >= total || off >= 9975) break;
+    Utilities.sleep(350);
+  }
+  if (err && !Object.keys(by).length) return old ? Object.assign(old, { stale: true, why: err }) : { ok: false, why: err, by: {} };
+  Object.keys(by).forEach(k => { const nos = {}; by[k] = by[k].sort((a, b) => b.at - a.at).filter(x => !x.no || !nos[x.no] && (nos[x.no] = 1)); });
+  const out = { ok: true, at: now, days: PUN_DAYS_, posts: Object.keys(seen).length, partial: !!err, why: err, by: by };
+  try { bigPut_(key, JSON.stringify(out), 21600); } catch (e) {}
+  return out;
 }
 // what the bot itself wrote to someone in a DM after their request (opening the DM sends nothing). Disciplinary DMs are left out.
 function rqDms_(q) {

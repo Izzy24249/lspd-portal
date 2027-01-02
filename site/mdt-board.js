@@ -28,6 +28,10 @@
   }
   function chips(o) {
     const it = k => o.items.find(x => x.auto === k), h = it("hours"), r = it("reports14") || it("reports"), t = it("tig"), out = [];
+    const pn = o.pun || [], ac = pn.filter(x => x.active);
+    if (o.strike) out.push('<span class="pbx-chip no pun" title="' + esc(o.strike.what + (o.strike.no ? " · case " + o.strike.no : "") + " · " + (o.strike.pending ? "not acknowledged yet, so the clock hasn't started" : o.strike.exp ? "ends " + day(o.strike.exp) : "active")) + '">⚖ ACTIVE STRIKE</span>');
+    else if (ac.length) out.push('<span class="pbx-chip warn" title="' + esc(ac.map(x => x.what).join(", ")) + '">⚖ ' + ac.length + " ACTIVE</span>");
+    else if (pn.length) out.push('<span class="pbx-chip" title="Punishments in the last 60 days">⚖ ' + pn.length + " RECENT</span>");
     if (o.linked === false) out.push('<span class="pbx-chip nolink" title="Not matched by the Data Link sync and never signed in with Discord, so their duty hours aren\'t counted yet.">🔗 NOT TRACKED</span>');
     if (h) out.push('<span class="pbx-chip ' + (h.done ? (h.warn ? "warn" : "ok") : "no") + '" title="' + esc(h.t + (h.warn ? " · " + h.warn : "")) + '">⏱ ' + H(h.have) + "/" + H(h.need) + "h" + (h.warn ? " ⚠" : "") + "</span>");
     if (r) out.push('<span class="pbx-chip ' + (r.done ? "ok" : "no") + '" title="' + esc(r.t) + '">📝 ' + r.have + "/" + r.need + "</span>");
@@ -35,9 +39,18 @@
     return out.join("");
   }
   function status(o) {
+    if (o.strike) return '<span class="pbx-st strike">⛔ NOT ELIGIBLE · ACTIVE STRIKE</span>';
     if (o.ready) return '<span class="pbx-st ready">★ ALL REQUIREMENTS MET</span>';
     if (o.terminal) return '<span class="pbx-st term">✓ TERMINAL CONFIRMED</span>' + (o.openManual ? '<span class="pbx-st need">' + o.openManual + " sign-off" + (o.openManual > 1 ? "s" : "") + " needed</span>" : "");
     return '<span class="pbx-st open">' + (o.total - o.done) + " open</span>";
+  }
+  function punList(L) {
+    if (!L.length) return '<div class="pbx-src">No punishments in the last 60 days (from the LSPD Utility posts).</div>';
+    return '<div class="pbx-pun">' + L.map(x => '<div class="' + (x.active ? (x.strike ? "stk" : "act") : "old") + '">' +
+      '<b>' + esc(x.what || "Punishment") + "</b>" + (x.no ? "<code>" + esc(x.no) + "</code>" : "") +
+      "<span>" + (x.active ? (x.pending ? "ACTIVE · waiting on acknowledge" : x.exp ? "ACTIVE · ends " + day(x.exp) : "ACTIVE") : x.off ? "Inactive" : "Ended") + "</span>" +
+      "<small>" + day(x.at) + (x.len ? " · " + esc(x.len) : "") + (x.reason ? " · " + esc(x.reason) : "") + "</small>" +
+      (x.url ? '<a href="' + esc(x.url) + '" target="_blank" rel="noopener">Open in Discord ↗</a>' : "") + "</div>").join("") + "</div>";
   }
   function detail(o) {
     const canTick = B.me.nominate;
@@ -49,6 +62,7 @@
         (x.list && x.list.length ? '<div class="pbx-rl dots">' + x.list.map(r => '<span title="' + esc(r.n) + '"><i class="rd ' + esc(r.k) + '"' + (r.c ? ' style="--c:' + esc(r.c) + '"' : "") + "></i>" + day(r.at) + " · " + esc(r.t || "Report") + "</span>").join("") + "</div>" : "");
       else if ((x.auto === "reports14") && x.split && "dp" in x.split) extra = '<div class="pbx-src">' + (x.auto === "reports" ? "<b>" + x.have + " total</b> since reaching the rank · " : "") + x.split.mdt + " from MDT forms · " + x.split.dp + " from the Data Link" + (x.split.rb ? " · " + x.split.rb + " from the Report Builder" : "") + (x.split.both ? " · " + x.split.both + " seen twice (counted once)" : "") + "</div>" +
         (x.list && x.list.length ? '<div class="pbx-rl">' + x.list.map(r => "<span><i>" + esc(r.src) + "</i>" + day(r.at) + " · " + esc(r.t || "Report") + "</span>").join("") + "</div>" : "");
+      else if (x.auto === "strike") extra = punList(x.list || []);
       else if (x.auto === "hours" && o.linked === false) extra = '<div class="pbx-warn">🔗 Not tracked: the Data Link sync hasn\'t matched them and they\'ve never signed in to the portal with Discord, so on-duty time isn\'t being counted yet.</div>';
       if (x.auto === "hours" && x.src && o.linked !== false) extra = '<div class="pbx-src">' + (x.src === "dp" ? "From the Data Link (in-game clock-in/out)" : x.src === "role" ? "From the On Duty Discord role (Data Link hasn't seen them yet)" : "No duty time recorded yet") + "</div>";
       if (x.auto === "hours" && o.linked === false) {}
@@ -57,12 +71,12 @@
       return '<div class="pbx-it' + (x.done ? " ok" : "") + (man ? " man" : "") + '">' +
         (can ? '<button class="pbx-box" data-pbcheck="' + esc(o.id) + "|" + esc(x.key) + "|" + (x.done ? 0 : 1) + '" title="' + (x.done ? "Undo sign-off" : "Sign off") + '">' + (x.done ? "✓" : "") + "</button>"
              : '<span class="pbx-box ro">' + (x.done ? "✓" : "") + "</span>") +
-        '<div><b>' + esc(x.t) + '</b><small>' + (x.auto ? '<i class="pbx-auto">AUTO</i>' : '<i class="pbx-man">COMMAND SIGN-OFF</i>') + (x.extra ? '<i class="pbx-man">BOARD</i>' : "") + esc(by) + "</small>" + extra + "</div>" +
+        '<div><b>' + esc(x.t) + '</b><small>' + (x.auto === "strike" ? '<i class="pbx-auto">LSPD UTILITY</i>' : x.auto ? '<i class="pbx-auto">AUTO</i>' : '<i class="pbx-man">COMMAND SIGN-OFF</i>') + (x.extra ? '<i class="pbx-man">BOARD</i>' : "") + esc(by) + "</small>" + extra + "</div>" +
         (val ? '<em>' + esc(val) + "</em>" : "") + "</div>";
     }).join("") + "</div>";
   }
   function officerCard(o) {
-    const on = !!o.entry, can = B.me.nominate && o.canNominate && !on;
+    const on = !!o.entry, can = B.me.nominate && o.canNominate && !on && !(o.strike && !B.me.hc);
     return '<article class="pbx-o' + (o.ready ? " ready" : o.terminal ? " term" : "") + (on ? " listed" : "") + (OPEN[o.id] ? " open" : "") + '" data-pbo="' + esc(o.id) + '"' + (can ? ' draggable="true"' : "") + ">" +
       '<div class="pbx-row">' + ring(o.done, o.total, o.ready) +
       '<div class="pbx-who"><div class="pbx-nm">' + (o.callsign ? "<code>" + esc(o.callsign) + "</code>" : "") + "<b>" + esc(o.name) + "</b></div>" +
@@ -79,7 +93,7 @@
       '<div class="pbx-who"><div class="pbx-nm">' + (o.callsign ? "<code>" + esc(o.callsign) + "</code>" : "") + "<b>" + esc(o.name) + "</b></div>" +
       '<div class="pbx-rk">' + esc(o.rank) + ' <span>→</span> <b>' + esc(o.next) + "</b></div>" +
       '<small class="pbx-by">Put up by ' + esc(e.by) + " · " + ago(e.at) + (ap ? '<br><span class="ok">✓ Approved by ' + esc(e.apBy) + "</span>" : "") + "</small>" +
-      (e.note ? '<p class="pbx-note">“' + esc(e.note) + "”</p>" : "") + (o.ready ? "" : '<p class="pbx-miss">⚠ ' + (o.total - o.done) + " requirement" + (o.total - o.done > 1 ? "s" : "") + " still open</p>") + "</div></div>" +
+      (e.note ? '<p class="pbx-note">“' + esc(e.note) + "”</p>" : "") + (o.strike ? '<p class="pbx-miss strike">⛔ Active ' + esc(o.strike.what) + (o.strike.no ? " (case " + esc(o.strike.no) + ")" : "") + ": not eligible</p>" : "") + (o.ready ? "" : '<p class="pbx-miss">⚠ ' + (o.total - o.done) + " requirement" + (o.total - o.done > 1 ? "s" : "") + " still open</p>") + "</div></div>" +
       '<div class="pbx-acts">' + (me.hc ? '<button class="pbx-btn ' + (ap ? "on" : "go") + '" data-pbapprove="' + esc(o.id) + "|" + (ap ? 0 : 1) + '">' + (ap ? "✓ APPROVED" : "APPROVE") + "</button>" : '<span class="pbx-wait">' + (ap ? "✓ Approved · waiting to be pushed" : "Waiting on High Command") + "</span>") +
       (me.hc || mine ? '<button class="pbx-btn ghost" data-pbremove="' + esc(o.id) + '" title="Take off the list">↩ RETURN</button>' : "") + "</div></article>";
   }
@@ -98,6 +112,8 @@
       h += '<div class="pbx-period' + (P.review ? " review" : "") + '"><span>' + (P.review ? "🎖️" : "🗓️") + "</span><div><b>" + (P.review ? "Promotion day: reviewing the period that just closed" : "Counting toward " + fmt(P.end).replace(/,? \d+:\d+ [AP]M$/, "") + " promotions") + "</b><small>Hours and reports from " + fmt(P.start) + " to " + fmt(P.end) + " ET. Weeks run Friday 2 PM to Friday 2 PM." +
         (P.review ? " The new period starts counting tomorrow at 2 PM." : "") + "</small></div></div>"; }
     h += dpBar();
+    if (B.pun && !B.pun.ok) h += '<div class="pbx-alert">⚖ Punishments couldn\'t be checked' + (B.pun.why ? ": " + esc(B.pun.why) : "") + ". Active strikes from LSPD Utility aren't shown until the MDT bot can read the punishment posts.</div>";
+    else if (B.pun && B.pun.ok) { const ns = all.filter(o => o.strike).length; h += '<div class="pbx-punbar"><span>⚖</span><div><b>' + (ns ? ns + " officer" + (ns === 1 ? " has" : "s have") + " an active strike (not eligible)" : "No active strikes on the board") + "</b><small>From LSPD Utility's punishment posts, last " + (B.pun.days || 120) + " days · checked " + (B.pun.at ? ago(B.pun.at).replace("today", Math.max(1, Math.round((Date.now() - B.pun.at) / 60000)) + " min ago") : "") + (B.pun.partial || B.pun.stale ? " · some posts couldn't be read" : "") + '</small></div><button class="btn ghost sm" data-pbpun>↻ RE-CHECK</button></div>'; }
     if (B.slotError) h += '<div class="pbx-alert">⚠ Couldn\'t read the Personnel roster: ' + esc(B.slotError) + "</div>";
     // rank filter
     h += '<div class="pbx-ranks"><button data-pbrf="all" class="' + (RF === "all" ? "on" : "") + '">ALL RANKS <small>' + all.length + "</small></button>" +
@@ -261,13 +277,22 @@
   }
   async function nominate(id) {
     const o = B.officers.find(x => x.id === id); if (!o || o.entry) return;
-    const go = note => {
+    const go = (note, force) => {
       M().blip(1200); M().toast("🎖️ " + o.name + " is up for " + o.next);
-      quick("pbNominate", { id: id, note: note || "" },
+      quick("pbNominate", { id: id, note: note || "", force: !!force },
         () => { o.entry = { entry: "", status: "nominated", by: ME_WHO(), at: Date.now(), note: note || "", mine: true }; },
         () => { o.entry = null; },
         r => { if (r.entry && o.entry) { Object.assign(o.entry, r.entry); o.entry.mine = true; } });
     };
+    if (o.strike) {
+      if (!B.me.hc) return say("Not eligible", o.name + " has an active " + o.strike.what + ", so they can't be put up for promotion until it ends.");
+      const k = M().modal('<h3 style="font:700 22px Barlow Condensed,sans-serif;letter-spacing:.04em">⛔ ' + esc(o.name) + " has an active strike</h3>" +
+        '<p style="color:var(--mute);font-size:14px">' + esc(o.strike.what) + (o.strike.no ? " · case " + esc(o.strike.no) : "") + (o.strike.reason ? " · " + esc(o.strike.reason) : "") + ". Officers with an active strike aren't eligible for promotion. As High Command you can still put them up.</p>" +
+        '<textarea id="pbNote" rows="3" maxlength="300" placeholder="Why put them up anyway? (shown on the list)" style="width:100%;border-radius:10px;border:1px solid var(--line2);background:#0b1220;color:var(--tx);padding:10px;font:inherit"></textarea>' +
+        '<div style="display:flex;gap:10px;justify-content:flex-end"><button class="btn ghost" data-close>CANCEL</button><button class="btn" id="pbNomGo">PUT UP ANYWAY</button></div>');
+      k.querySelector("#pbNomGo").onclick = () => { const n = k.querySelector("#pbNote").value; k.hidden = true; go(n, true); };
+      return;
+    }
     if (o.ready) return go("");
     const m = M().modal('<h3 style="font:700 22px Barlow Condensed,sans-serif;letter-spacing:.04em">Put ' + esc(o.name) + " up for " + esc(o.next) + "?</h3>" +
       '<p style="color:var(--mute);font-size:14px">' + (o.total - o.done) + " requirement" + (o.total - o.done > 1 ? "s are" : " is") + " still open. High Command will see that on the list.</p>" +
@@ -334,6 +359,7 @@
     const t = e.target;
     if (t.closest("[data-pbrefresh]")) { B = null; M().draw(); return; }
     if (t.closest("[data-pbrules]")) { if (B && B.ok) rules(); return; }
+    const pb0 = t.closest("[data-pbpun]"); if (pb0) { pb0.disabled = true; pb0.textContent = "CHECKING…"; const r = await call("pbPunRefresh"); if (!r.ok) M().toast(r.error || "Couldn't re-check."); B = null; M().draw(); return; }
     if (t.closest("[data-dpsetup]")) { if (B && B.ok) dpSetup(); return; }
     const rf = t.closest("[data-pbrf]"); if (rf) { RF = rf.dataset.pbrf; M().draw(); return; }
     const sw = t.closest("[data-pbshow]"); if (sw) { SHOW = sw.dataset.pbshow; M().draw(); return; }
