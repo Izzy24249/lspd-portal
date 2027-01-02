@@ -21,7 +21,7 @@
  */
 
 // Bump when the website needs something new from this file. admin.html warns if this is behind.
-const BACKEND_VERSION = 235;
+const BACKEND_VERSION = 236;
 
 const PROPS_ = PropertiesService.getScriptProperties();
 const CONFIG_SHEET_ = "Portal Config";
@@ -6923,7 +6923,9 @@ function pbDiscordApply_(done, A) {
     const m = rqApi_("get", "/guilds/" + RQ_GUILD_ + "/members/" + p.id);
     if (m.c !== 200) { x.notes.push(m.c === 404 ? "not in the Discord server" : m.why); res.push(x); return; }
     const R = (m.j.roles || []).map(String);
-    const nk = rqApi_("patch", "/guilds/" + RQ_GUILD_ + "/members/" + p.id, { nick: x.nick }, why); x.nickOk = nk.c === 200 || nk.c === 204; if (!x.nickOk) x.notes.push("nickname: " + nk.why);
+    // 1) nickname  2) roles (only once the nickname is done)  3) the Data Link move (pbPush_, only once both are done)
+    const nk = rqApi_("patch", "/guilds/" + RQ_GUILD_ + "/members/" + p.id, { nick: x.nick }, why); x.nickOk = nk.c === 200 || nk.c === 204;
+    if (!x.nickOk) { x.notes.push("nickname: " + nk.why + " (roles and the Data Link wait until it's fixed)"); res.push(x); Utilities.sleep(250); return; }
     const RF = pbRolesFor_(toIdx, R, RR, PR);
     RF.remove.forEach(r => { const q = rqApi_("delete", "/guilds/" + RQ_GUILD_ + "/members/" + p.id + "/roles/" + r, null, why); if (q.c === 204 || q.c === 200) x.removed++; else x.notes.push("remove role: " + q.why); });
     const add = RF.add; if (!add.length) x.notes.push("no roles are set for " + p.to + " in Promotion roles");
@@ -7000,7 +7002,7 @@ function pbHandle_(d) {
   } else if (a === "pbDiscordDone") {
     if (!A.editor && !A.hc) return { ok: false, error: "Only High Command can tick these off." };
     return withLock_(() => { const e = pbEntries_().find(x => x.entry === str_(d.entry)); if (e) pbSheet_().getRange(e.row, 17).setValue(d.on === false ? "" : cellSafe_("Done by " + A.who));
-      const job = e ? dpJobPub_(dpJobsAll_().find(x => x.id === e.entry)) : null;   // the Data Link move is its own step now (pbDpPush, the green light on the board)
+      const job = !e ? null : d.on === false ? dpJobPub_(dpJobsAll_().find(x => x.id === e.entry)) : dpJobAdd_(e, A.who);   // Discord finished by hand -> the Data Link move starts; un-ticking never cancels one
       return { ok: true, dpJob: job }; });
   } else if (a === "pbDpPush") {   // the green light: queue the Data Link roster moves for these promotions
     if (!A.editor && !A.hc) return { ok: false, error: "Only High Command can push to the Data Link." };
@@ -7085,10 +7087,10 @@ function pbPush_(A, discord) {
   if (discord && out.done.length && PROPS_.getProperty("BOT_TOKEN")) {
     try { dres = pbDiscordApply_(out.done, A); } catch (e) { dres = [{ id: "", officer: "", notes: ["Discord: " + errMsg_(e)] }]; }
   }
-  // the Data Link roster move waits for High Command's green light on the board (PUSH TO DATA LINK), once Discord is done
+  // anyone whose nickname AND roles are done: ticked off the Discord to-do and their Data Link move starts by itself
   const okIds = (dres || []).filter(x => x.ok).map(x => x.id), jobs = {};
-  if (okIds.length) try { withLock_(() => { const E = pbEntries_(), pb = pbSheet_(); out.done.forEach(p => { const e = E.find(x => x.entry === p.entry); if (!e) return;
-    pb.getRange(e.row, 17).setValue(cellSafe_("Done by the MDT bot (pushed by " + A.who + ")")); }); return { ok: true }; }); } catch (e) {}
+  if (okIds.length) try { withLock_(() => { const E = pbEntries_(), pb = pbSheet_(); out.done.forEach(p => { if (okIds.indexOf(p.id) === -1) return; const e = E.find(x => x.entry === p.entry); if (!e) return;
+    pb.getRange(e.row, 17).setValue(cellSafe_("Done by the MDT bot (pushed by " + A.who + ")")); try { jobs[p.entry] = dpJobAdd_(e, A.who); } catch (e2) {} }); return { ok: true }; }); } catch (e) {}
   // small reply: the MDT shows the result straight away and reloads the board in the background
   const v = { ok: true, pushed: out.done.length, done: out.done.map(p => ({ id: p.id, entry: p.entry, officer: p.officer, from: p.from, to: p.to, fromIdx: rankIndex_(p.from) === -1 ? null : rankIndex_(p.from), oldCs: p.oldCs, newCs: p.newCs, at: p.at,
     todo: pbTodo_({ officer: p.officer, to: p.to, from: p.from, newCs: p.newCs }), discordDone: !!(dres && dres.some(x => x.id === p.id && x.ok)), dpJob: jobs[p.entry] || null })), skipped: out.plan.filter(p => p.error).map(p => ({ officer: p.officer, error: p.error })), discord: dres };

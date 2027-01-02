@@ -254,15 +254,15 @@
     const step = (no, cls, icon, title, sub, bar, extra) => '<div class="pbp-step ' + cls + '"><span class="pbp-no">' + (cls === "ok" ? "✓" : no) + '</span><div><b>' + icon + " " + title + "</b><small>" + sub + "</small>" +
       (bar != null ? '<div class="pbp-bar"><i style="width:' + bar + '%"></i></div>' : "") + (extra || "") + "</div></div>";
     let dl;
-    if (jobs.length) dl = step(3, allDp ? "ok" : dpFail ? "bad" : "run", "🤖", "Data Link roster", allDp ? "All " + n + " moved on the Data Link." : dpDone + " of " + n + " done" + (dpWork ? " · " + dpWork + " updating now" : "") + (dpWait ? " · " + dpWait + " waiting for the add-on" : "") + (dpFail ? " · " + dpFail + " couldn't finish (RETRY below)" : "") + (jobs.length < n ? " · " + (n - jobs.length) + " not sent" : ""), pct(dpDone),
-      jobs.length < n && can ? '<button class="pbx-btn go pbp-go" data-pbdppush>🟢 SEND THE REST · ' + (n - jobs.length) + "</button>" : "");
+    if (jobs.length) dl = step(3, allDp ? "ok" : dpFail ? "bad" : "run", "🤖", "Data Link roster", allDp ? "All " + n + " moved on the Data Link." : dpDone + " of " + n + " done" + (dpWork ? " · " + dpWork + " updating now" : "") + (dpWait ? " · " + dpWait + " waiting for the add-on" : "") + (dpFail ? " · " + dpFail + " couldn't finish (RETRY below)" : "") + (jobs.length < n ? " · " + (n - jobs.length) + " waiting on Discord (starts by itself)" : ""), pct(dpDone),
+      jobs.length < n && can ? '<button class="pbx-btn ghost pbp-any" data-pbdppush="any">Push the rest anyway · ' + (n - jobs.length) + "</button>" : "");
     else if (!B.dp) dl = step(3, "off", "🤖", "Data Link roster", "The Data Link sync isn't set up, so this step is skipped. Move them on the Data Link by hand.", null);
-    else if (!discOk) dl = step(3, "lock", "🔒", "Data Link roster", "Locked until Discord is done for everyone (" + (n - dsc) + " left)." + (can ? "" : ""), null,
+    else if (!discOk) dl = step(3, "lock", "🔒", "Data Link roster", "Starts by itself for each officer once their Discord is done (" + (n - dsc) + " waiting).", null,
       can ? '<button class="pbx-btn ghost pbp-any" data-pbdppush="any">Push to the Data Link anyway</button>' : "");
-    else dl = step(3, "go", "🟢", "Data Link roster", "Green light: the roster and Discord are done for all " + n + ".", null, can ? '<button class="pbx-btn go pbp-go" data-pbdppush>🟢 PUSH TO DATA LINK · ' + n + "</button>" : '<small class="pbp-who">High Command pushes this.</small>');
+    else dl = step(3, "go", "🟢", "Data Link roster", "Discord is done for all " + n + ", but the Data Link moves weren't started.", null, can ? '<button class="pbx-btn go pbp-go" data-pbdppush>🟢 PUSH TO DATA LINK · ' + n + "</button>" : '<small class="pbp-who">High Command pushes this.</small>');
     return '<div class="pbp"><div class="pbp-h"><b>🎖️ PROMOTION PROGRESS</b><small>' + n + " officer" + (n === 1 ? "" : "s") + " pushed " + day(L[0].at) + "</small></div><div class=\"pbp-steps\">" +
       step(1, "ok", "🗂️", "Roster", "All " + n + " moved on the LSPD roster.", null) +
-      step(2, discOk ? "ok" : "run", "💬", "Discord", discOk ? "Nicknames and rank roles done for all " + n + "." : dsc + " of " + n + " done. Finish the rest in the to-do list below, then tick them off.", pct(dsc)) + dl + "</div></div>";
+      step(2, discOk ? "ok" : "run", "💬", "Discord", discOk ? "Nicknames, then rank roles, done for all " + n + "." : dsc + " of " + n + " done (nickname first, then roles). Fix the rest in the to-do list below and tick them off: their Data Link move starts when you do.", pct(dsc)) + dl + "</div></div>";
   }
   function followUps() {
     const rec = B.recent || []; if (!rec.length) return "";
@@ -356,7 +356,7 @@
         ((r.done || []).length ? '<div class="pbx-plan">' + r.done.map(p => '<div><b>' + esc(p.officer.replace(/^.*\|\s*/, "")) + "</b><span>" + esc(p.from) + " → " + esc(p.to) + "</span><em>" + esc(p.oldCs || "—") + " → <b>" + esc(p.newCs || "—") + "</b></em></div>").join("") + "</div>" : "") +
         ((r.skipped || []).length ? '<div class="pbx-plan">' + r.skipped.map(s => '<div class="bad"><b>' + esc(s.officer) + "</b><em>✕ " + esc(s.error) + "</em></div>").join("") + "</div>" : "") +
         (r.discord ? '<div class="ob-sec" style="text-align:left"><h4>DISCORD</h4><div class="pbx-dsc">' + r.discord.map(x => '<div class="' + (x.ok ? "" : "bad") + '"><b>' + esc(String(x.officer || "").replace(/^.*\|\s*/, "")) + "</b><span>" + (x.nickOk ? "✓ " + esc(x.nick) : "✕ nickname") + " · " + (x.removed ? "− " + x.removed + " old role" + (x.removed === 1 ? "" : "s") + " · " : "") + (x.added ? "✓ rank role" : "✕ rank role") + "</span>" + (x.notes && x.notes.length ? "<em>" + esc(x.notes.join(" · ")) + "</em>" : "") + "</div>").join("") + "</div></div>" : "") +
-        '<p style="font-size:13px">🤖 Next: when Discord is done for everyone, the <b>Promotion progress</b> panel on the board gives you the green light to <b>PUSH TO DATA LINK</b>.</p>' +
+        ((r.done || []).some(p => p.dpJob) ? '<p style="font-size:13px">🤖 Data Link: ' + r.done.filter(p => p.dpJob).length + " move" + (r.done.filter(p => p.dpJob).length === 1 ? "" : "s") + " started by itself (Discord was done). Anyone else starts when their Discord is ticked off. Progress is in the <b>Promotion progress</b> panel.</p>" : "") +
         '<p style="font-size:13px">Next: post the announcement.' + (r.discord && r.discord.every(x => x.ok) ? " Discord is done for everyone." : " Anyone Discord couldn't finish stays on the to-do list under the board.") + '</p><div style="display:flex;gap:10px;justify-content:center;flex-wrap:wrap"><button class="btn pbx-push" id="pbAnnNow">📋 FRIDAY ANNOUNCEMENT</button>' + ((r.done || []).some(p => annIdx(p) === 0) ? '<button class="btn ghost" id="pbProbNow">📋 PROBATIONARY MOVE UP</button>' : "") + '<button class="btn ghost" data-close>DONE</button></div></div>';
       const an = m.querySelector("#pbAnnNow"); if (an) an.onclick = () => copyAnn((r.done || []).map(p => Object.assign({}, p)));
       const pn = m.querySelector("#pbProbNow"); if (pn) pn.onclick = () => copyAnn((r.done || []).map(p => Object.assign({}, p)), "prob");
@@ -413,8 +413,8 @@
         () => { Object.assign(it, was); recount(o); }, r => { if (r.by) it.by = r.by; });
       return; }
     const dn = t.closest("[data-pbdone]"); if (dn) { const [en, on] = dn.dataset.pbdone.split("|"), r0 = (B.recent || []).find(x => x.entry === en); if (!r0) return; const was = r0.discord;
-      quick("pbDiscordDone", { entry: en, on: on === "1" }, () => { r0.discord = on === "1" ? "Done" : ""; }, () => { r0.discord = was; },
-        r => { if (r.dpJob) r0.dpJob = r.dpJob; M().draw(); }); return; }
+      quick("pbDiscordDone", { entry: en, on: on === "1" }, () => { r0.discord = on === "1" ? "Done" : ""; if (on === "1" && B.dp && r0.newCs && !r0.dpJob) r0.dpJob = { st: "queued" }; }, () => { r0.discord = was; },
+        r => { if (r.dpJob) r0.dpJob = r.dpJob; M().draw(); if (r.dpJob) dpWatch(); }); return; }
     const dpp = t.closest("[data-pbdppush]"); if (dpp) {
       const L = lastBatch().filter(r => !r.dpJob || r.dpJob.st === "failed"), go = () => { dpp.disabled = true; dpp.textContent = "SENDING…";
         const was = L.map(r => r.dpJob); quick("pbDpPush", { entries: L.map(r => r.entry) }, () => { L.forEach(r => { r.dpJob = { st: "queued" }; }); }, () => { L.forEach((r, i) => { r.dpJob = was[i]; }); },
