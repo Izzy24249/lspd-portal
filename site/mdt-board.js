@@ -341,8 +341,8 @@
       if (/^### /.test(l)) out += "<h4>" + inl(l.slice(4)) + "</h4>"; else if (/^-# /.test(l)) out += '<div class="dm-s">' + inl(l.slice(3)) + "</div>"; else if (!l.trim()) out += '<div class="dm-gap"></div>'; else out += "<div>" + inl(l) + "</div>"; });
     flush(); return out;
   }
-  function annPreview(built, banner, names) {
-    return built.msgs.map((m, mi) => '<div class="dm-card">' + m[0].components.map(c => c.type === 12 ? (banner ? '<img class="dm-ban" src="' + banner + '" alt="">' : "") : c.type === 14 ? '<div class="dm-sep"></div>' : '<div class="dm-t">' + annMd(c.content, names) + "</div>").join("") + "</div>" + (mi < built.msgs.length - 1 ? '<div class="dm-more">continues in a second message</div>' : "")).join("");
+  function annPreview(built, banner, names, wide) {
+    return built.msgs.map((m, mi) => '<div class="dm-card' + (wide ? " wide" : "") + '">' + m[0].components.map(c => c.type === 12 ? (banner ? '<img class="dm-ban" src="' + banner + '" alt="">' : "") : c.type === 14 ? '<div class="dm-sep"></div>' : '<div class="dm-t">' + annMd(c.content, names) + "</div>").join("") + "</div>" + (mi < built.msgs.length - 1 ? '<div class="dm-more">continues in a second message</div>' : "")).join("");
   }
   async function push() {
     if (!B.officers.some(o => o.entry && o.entry.status === "approved")) return say("Nothing approved yet", "Press the green APPROVE button on each officer in the Promotion list first. Only approved officers are pushed to the roster.");
@@ -361,11 +361,11 @@
         '<label class="ob-chk"><input type="checkbox" id="pbDisc" checked> Change the nicknames and rank roles</label></div>'
       : '<div class="ob-sec"><h4>DISCORD</h4><p class="ob-bad">⚠ Nicknames and roles can\'t be done from here: ' + esc(D.why || "") + ". Use the to-do list under the board after the push.</p></div>";
     const A0 = pv.ann || null, names = {}; (D.people || []).forEach(x => names[x.id] = x.nick || x.officer);
-    let annKind = A0 ? A0.kind : "none", annQ = A0 ? A0.q : 0;
+    let annKind = A0 ? A0.kind : "none", annQ = A0 ? A0.q : 0, annWide = true;
     const annSec = A0 ? '<div class="ob-sec"><h4>ANNOUNCEMENT <small>Posted by the MDT bot in <b>#promotions</b> after the nicknames change, so every @mention shows the new name tag. Picked for you: ' + (A0.kind === "prob" ? "only PO → PO II, so the Probationary Move Up." : "more than one rank, so the Friday Promotion.") + "</small></h4>" +
         (A0.bot ? "" : '<p class="ob-bad">⚠ No MDT bot token is saved, so it can\'t post.</p>') +
         '<div class="pbx-annk">' + [["fri", "Friday Promotion"], ["prob", "Probationary Move Up"], ["none", "Don't post"]].filter(x => x[0] !== "prob" || A0.prob).map(x => '<label><input type="radio" name="pbAnnK" value="' + x[0] + '"' + (x[0] === annKind ? " checked" : "") + "> " + x[1] + "</label>").join("") +
-        '<button type="button" class="pbx-btn ghost" id="pbAnnQ">↻ NEW QUOTE</button><button type="button" class="pbx-btn ghost" id="pbAnnT">📨 SEND A TEST TO MY DISCORD</button></div><div class="pbx-annp" id="pbAnnP"><div class="boot"><i></i>BUILDING THE PREVIEW…</div></div></div>' : "";
+        '<span class="pbx-annw"><label><input type="radio" name="pbAnnW" value="1" checked> Full width</label><label><input type="radio" name="pbAnnW" value="0"> Framed panel</label></span><button type="button" class="pbx-btn ghost" id="pbAnnQ">↻ NEW QUOTE</button><button type="button" class="pbx-btn ghost" id="pbAnnT">📨 SEND A TEST TO MY DISCORD</button></div><div class="pbx-annp" id="pbAnnP"><div class="boot"><i></i>BUILDING THE PREVIEW…</div></div></div>' : "";
     const m = M().modal('<h3 style="font:700 24px Barlow Condensed,sans-serif;letter-spacing:.05em">🎖️ PUSH PROMOTIONS · PREVIEW</h3><p style="color:var(--mute);font-size:13px;margin-top:-4px">Nothing happens until you press CONFIRM.</p>' +
       '<p style="color:var(--mute);font-size:13.5px">Each officer moves to the first open slot of their new rank on the <b>LSPD Personnel Roster</b>, highest ranks first. Their old row\'s name, Discord ID and date are cleared, and time in grade starts today. New PO IIs come off the <b>Onboarding Roster</b>, and their onboarding row is reset (Status to Good, Training Status to BPA Needed).</p>' +
       '<div class="pbx-plan">' + pv.plan.map(p => '<div class="' + (p.error ? "bad" : "") + '"><b>' + esc(p.officer.replace(/^.*\|\s*/, "")) + "</b><span>" + esc(p.from) + " → " + esc(p.to) + "</span>" +
@@ -379,13 +379,14 @@
       const built = JSON.parse(JSON.stringify(A0[annKind] || A0.fri)), Q = A0.quotes[annQ] || ["", ""];
       built.msgs.forEach(mm => mm[0].components.forEach(c => { if (c.type === 10 && /^> \*\*/.test(c.content)) c.content = "> **" + Q[0] + "**" + (Q[1] ? "\n> *" + Q[1] + "*" : ""); }));
       try { BAN[annKind] = BAN[annKind] || await annBanner(annKind); } catch (e) { BAN[annKind] = ""; }
-      box.innerHTML = annPreview(built, BAN[annKind], names); };
+      box.innerHTML = annPreview(built, BAN[annKind], names, annWide); };
+    m.querySelectorAll('input[name="pbAnnW"]').forEach(r => r.onchange = () => { annWide = r.value === "1"; drawAnn(); });
     m.querySelectorAll('input[name="pbAnnK"]').forEach(r => r.onchange = () => { annKind = r.value; drawAnn(); });
     const nq = m.querySelector("#pbAnnQ"); if (nq) nq.onclick = () => { annQ = (annQ + 1 + Math.floor(Math.random() * (A0.quotes.length - 1))) % A0.quotes.length; drawAnn(); };
     const tst = m.querySelector("#pbAnnT"); if (tst) tst.onclick = async () => {
       tst.disabled = true; tst.textContent = "SENDING…";
       let ban = ""; try { ban = BAN[annKind] || await annBanner(annKind); BAN[annKind] = ban; } catch (e) {}
-      const r = await call("pbAnnTest", { kind: annKind, q: annQ, banner: ban });
+      const r = await call("pbAnnTest", { kind: annKind, q: annQ, banner: ban, wide: annWide });
       tst.disabled = false; tst.textContent = r.ok ? "✓ SENT · CHECK YOUR DISCORD DMs" : "📨 SEND A TEST TO MY DISCORD";
       if (!r.ok) M().toast(r.error === "AUTH" ? "Your MDT session expired. Sign on again." : r.error || "Couldn't send it."); else setTimeout(() => { if (tst.isConnected) tst.textContent = "📨 SEND ANOTHER TEST"; }, 6000);
     };
@@ -394,7 +395,7 @@
     b.onclick = async () => {
       b.disabled = true; b.textContent = "UPDATING THE ROSTER…";
       const dc = m.querySelector("#pbDisc"); if (dc && dc.checked) b.textContent = "UPDATING THE ROSTER AND DISCORD…";
-      let ann = null; if (A0 && annKind !== "none") { try { ann = { kind: annKind, q: annQ, banner: BAN[annKind] || await annBanner(annKind) }; } catch (e) { ann = { kind: annKind, q: annQ, banner: "" }; } } else if (A0) ann = { kind: "none" };
+      let ann = null; if (A0 && annKind !== "none") { try { ann = { kind: annKind, q: annQ, wide: annWide, banner: BAN[annKind] || await annBanner(annKind) }; } catch (e) { ann = { kind: annKind, q: annQ, wide: annWide, banner: "" }; } } else if (A0) ann = { kind: "none" };
       const r = await call("pbPush", { discord: !!(dc && dc.checked), ann: ann });
       if (!r.ok) return say("The push didn't go through", (r.error === "AUTH" ? "Your MDT session expired. Sign on again and retry." : r.error || "No answer from the server.") + " Nothing was changed on the roster unless it says otherwise.");
       // show it right away: the promoted officers leave the board and land in "Recent promotions"; a fresh board loads behind
