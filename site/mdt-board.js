@@ -332,7 +332,7 @@
     return c.toDataURL("image/jpeg", 0.9);
   }
   function annMd(t, names) {   // the bits of Discord markdown the post uses
-    const inl = x => esc(x).replace(/&lt;@&amp;\d+&gt;/g, '<span class="dm-m">@LSPD</span>').replace(/&lt;#\d+&gt;/g, '<span class="dm-l">#command-ticket</span>')
+    const inl = x => esc(x).replace(/&lt;(a?):[\w~]+:(\d+)&gt;/g, (m, an, id) => '<img class="dm-emo" src="https://cdn.discordapp.com/emojis/' + id + (an ? ".gif" : ".png") + '?size=48" alt="">').replace(/&lt;@&amp;\d+&gt;/g, '<span class="dm-m">@LSPD</span>').replace(/&lt;#\d+&gt;/g, '<span class="dm-l">#command-ticket</span>')
       .replace(/&lt;@(\d+)&gt;/g, (m, id) => '<span class="dm-m">@' + esc(names[id] || "officer") + "</span>").replace(/\*\*__(.+?)__\*\*/g, "<b><u>$1</u></b>").replace(/\*__(.+?)__\*/g, "<i><u>$1</u></i>")
       .replace(/\*\*(.+?)\*\*/g, "<b>$1</b>").replace(/\*(.+?)\*/g, "<i>$1</i>").replace(/__(.+?)__/g, "<u>$1</u>");
     let out = "", q = [];

@@ -21,7 +21,7 @@
  */
 
 // Bump when the website needs something new from this file. admin.html warns if this is behind.
-const BACKEND_VERSION = 241;
+const BACKEND_VERSION = 242;
 
 const PROPS_ = PropertiesService.getScriptProperties();
 const CONFIG_SHEET_ = "Portal Config";
@@ -6935,6 +6935,7 @@ function pbDiscordApply_(done, A) {
   return res;
 }
 // ---- the promotion announcement the MDT bot posts (Components V2: the letterhead banner + the list), channel #promotions ----
+const ANN_ARROW_ = "<a:55607redarrowright:1441883493574508665>";   // the server's red arrow emoji (the bot is in the LSPD server, so it can use it)
 const ANN_CH_ = "1177953788515057754", ANN_ROLE_ = "1176588748016848957", ANN_TICKET_CH_ = "1428779501055246498";
 const ANN_ABBR_ = ["PO", "PO2", "PO3", "CPL", "SGT", "SSGT", "SGM", "LT", "CPT", "MJR", "CMDR", "DC", "AC", "COP"];
 const ANN_LBL_ = ["PO", "PO2", "PO3", "CPL", "SGT", "SSGT", "SGM", "Lieutenant", "Captain", "Major", "Commander", "Deputy Chief", "Assistant Chief", "Chief of Police"];
@@ -6974,7 +6975,7 @@ function annQuotePick_() { const last = Number(PROPS_.getProperty("ANN_LASTQ"));
 // list: [{ fromIdx, oldCs, officer, id }] -> { msgs: [[component, …] per message], users }
 function annBuild_(list, kind, qi) {
   const nm = o => str_(o.officer).replace(/^.*\|\s*/, "").trim().replace(/([a-z])\s?R[AM]$/, "$1"), num = c => { const m = /(\d+)/.exec(c || ""); return m ? +m[1] : 1e9; };
-  const line = o => (o.oldCs ? o.oldCs + " | " : "") + (ANN_ABBR_[o.fromIdx] || "") + " " + nm(o) + " | LSPD  →  " + (o.id ? "<@" + o.id + ">" : "");
+  const line = o => (o.oldCs ? o.oldCs + " | " : "") + (ANN_ABBR_[o.fromIdx] || "") + " " + nm(o) + " | LSPD  " + ANN_ARROW_ + "  " + (o.id ? "<@" + o.id + ">" : "");
   const Q = ANN_QUOTES_[qi] || ANN_QUOTES_[0], quote = "> **" + Q[0] + "**" + (Q[1] ? "\n> *" + Q[1] + "*" : "");
   const T = c => ({ type: 10, content: c }), SEP = { type: 14, divider: true, spacing: 1 };
   const GAP = "\n-# \u200b\n";   // a small gap between officers (an empty line of Discord's small text)
