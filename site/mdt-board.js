@@ -262,7 +262,8 @@
     else dl = step(3, "go", "🟢", "Data Link roster", "Discord is done for all " + n + ", but the Data Link moves weren't started.", null, can ? '<button class="pbx-btn go pbp-go" data-pbdppush>🟢 PUSH TO DATA LINK · ' + n + "</button>" : '<small class="pbp-who">High Command pushes this.</small>');
     return '<div class="pbp"><div class="pbp-h"><b>🎖️ PROMOTION PROGRESS</b><small>' + n + " officer" + (n === 1 ? "" : "s") + " pushed " + day(L[0].at) + "</small></div><div class=\"pbp-steps\">" +
       step(1, "ok", "🗂️", "Roster", "All " + n + " moved on the LSPD roster.", null) +
-      step(2, discOk ? "ok" : "run", "💬", "Discord", discOk ? "Nicknames, then rank roles, done for all " + n + "." : dsc + " of " + n + " done (nickname first, then roles). Fix the rest in the to-do list below and tick them off: their Data Link move starts when you do.", pct(dsc)) + dl + "</div></div>";
+      step(2, discOk ? "ok" : "run", "💬", "Discord", discOk ? "Nicknames, then rank roles, done for all " + n + "." : dsc + " of " + n + " done (nickname first, then roles). Retry the rest, or fix them by hand in the to-do list below and tick them off: their Data Link move starts when they're done.", pct(dsc),
+        can ? '<button class="pbx-btn go pbp-go" data-pbdretry="' + esc(L.filter(r => !r.discord).map(r => r.entry).join(",")) + '">🤖 RETRY DISCORD · ' + (n - dsc) + "</button>" : "") + dl + "</div></div>";
   }
   function followUps() {
     const rec = B.recent || []; if (!rec.length) return "";
@@ -275,6 +276,7 @@
       rec.map(r => '<div class="pbx-fr' + (r.discord ? " done" : "") + '"><div><b>' + esc(r.officer.replace(/^.*\|\s*/, "")) + "</b><small>" + esc(r.from) + " → " + esc(r.to) + " · " + day(r.at) + (r.oldCs || r.newCs ? " · " + esc(r.oldCs || "—") + " → " + esc(r.newCs || "—") : "") + "</small></div>" +
         '<button class="pbx-nick" data-copy="' + esc(r.todo.nick) + '" data-what="Nickname" title="Copy nickname"><span>' + esc(r.todo.nick) + "</span><em>COPY</em></button>" +
         '<div class="pbx-roles"><span class="rm">− ' + esc(r.todo.remove) + '</span><span class="ad">+ ' + esc(r.todo.add) + "</span></div>" +
+        (canTick && !r.discord ? '<button class="pbx-btn go" data-pbdretry="' + esc(r.entry) + '" title="Have the MDT bot try the nickname and roles again">🤖 RETRY</button>' : "") +
         (canTick ? '<button class="pbx-btn ' + (r.discord ? "on" : "ghost") + '" data-pbdone="' + esc(r.entry) + "|" + (r.discord ? 0 : 1) + '">' + (r.discord ? "✓ DONE" : "MARK DONE") + "</button>" : '<span class="pbx-wait">' + (r.discord ? "✓ Done" : "Pending") + "</span>") +
         dpChip(r, canTick) + "</div>").join("") + "</div>";
   }
@@ -467,6 +469,15 @@
     const dn = t.closest("[data-pbdone]"); if (dn) { const [en, on] = dn.dataset.pbdone.split("|"), r0 = (B.recent || []).find(x => x.entry === en); if (!r0) return; const was = r0.discord;
       quick("pbDiscordDone", { entry: en, on: on === "1" }, () => { r0.discord = on === "1" ? "Done" : ""; if (on === "1" && B.dp && r0.newCs && !r0.dpJob) r0.dpJob = { st: "queued" }; }, () => { r0.discord = was; },
         r => { if (r.dpJob) r0.dpJob = r.dpJob; M().draw(); if (r.dpJob) dpWatch(); }); return; }
+    const drt = t.closest("[data-pbdretry]"); if (drt) {
+      const ens = drt.dataset.pbdretry.split(",").filter(Boolean); if (!ens.length) return;
+      document.querySelectorAll("[data-pbdretry]").forEach(x => { x.disabled = true; }); drt.textContent = "🤖 UPDATING DISCORD…";
+      const r = await call("pbDiscordRetry", { entries: ens });
+      if (!r.ok) { M().toast(r.error === "AUTH" ? "Your MDT session expired. Sign on again." : r.error || "Couldn't retry."); M().draw(); return; }
+      let okN = 0; (r.results || []).forEach(x => { const r0 = (B.recent || []).find(y => y.entry === x.entry); if (!r0) return; if (x.ok) { okN++; r0.discord = "Done by the MDT bot"; if (x.dpJob) r0.dpJob = x.dpJob; } });
+      const bad = (r.results || []).filter(x => !x.ok);
+      M().toast(okN ? "🤖 " + okN + " updated in Discord" + (bad.length ? " · " + bad.length + " still failed: " + bad[0].notes.join(", ") : "") : bad.length ? "Still failed: " + bad[0].notes.join(", ") : "Nothing to retry.");
+      M().draw(); if (okN) dpWatch(); return; }
     const dpp = t.closest("[data-pbdppush]"); if (dpp) {
       const L = lastBatch().filter(r => !r.dpJob || r.dpJob.st === "failed"), go = () => { dpp.disabled = true; dpp.textContent = "SENDING…";
         const was = L.map(r => r.dpJob); quick("pbDpPush", { entries: L.map(r => r.entry) }, () => { L.forEach(r => { r.dpJob = { st: "queued" }; }); }, () => { L.forEach((r, i) => { r.dpJob = was[i]; }); },

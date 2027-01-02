@@ -21,7 +21,7 @@
  */
 
 // Bump when the website needs something new from this file. admin.html warns if this is behind.
-const BACKEND_VERSION = 243;
+const BACKEND_VERSION = 244;
 
 const PROPS_ = PropertiesService.getScriptProperties();
 const CONFIG_SHEET_ = "Portal Config";
@@ -5525,7 +5525,7 @@ function handleAdmin_(d) {
   if (a === "acctVoice") return voiceForDevice_(d);
   if (a === "officerHome") return officerHome_(d);
   if (a === "promoBoard" || a === "promoCheck") return promoTrack_(d);
-  if (/^pb(Board|Nominate|Remove|Approve|Check|Rules|DiscordDone|DpPush|AnnTest|DpRetry|Preview|Push|SyncKey|SyncKeys|SyncRevoke|PunRefresh)$/.test(a)) return pbHandle_(d);
+  if (/^pb(Board|Nominate|Remove|Approve|Check|Rules|DiscordDone|DiscordRetry|DpPush|AnnTest|DpRetry|Preview|Push|SyncKey|SyncKeys|SyncRevoke|PunRefresh)$/.test(a)) return pbHandle_(d);
   if (a === "dpSync") return dpSync_(d);
   if (a === "rbReport") return rbReport_(d);
   if (a === "dpCadets") return cdScanSave_(d);
@@ -6925,12 +6925,12 @@ function pbDiscordApply_(done, A) {
     const R = (m.j.roles || []).map(String);
     // 1) nickname  2) roles (only once the nickname is done)  3) the Data Link move (pbPush_, only once both are done)
     const nk = rqApi_("patch", "/guilds/" + RQ_GUILD_ + "/members/" + p.id, { nick: x.nick }, why); x.nickOk = nk.c === 200 || nk.c === 204;
-    if (!x.nickOk) { x.notes.push("nickname: " + nk.why + " (roles and the Data Link wait until it's fixed)"); res.push(x); Utilities.sleep(250); return; }
+    if (!x.nickOk) { x.notes.push("nickname: " + nk.why + " (roles and the Data Link wait until it's fixed)"); res.push(x); Utilities.sleep(900); return; }
     const RF = pbRolesFor_(toIdx, R, RR, PR);
     RF.remove.forEach(r => { const q = rqApi_("delete", "/guilds/" + RQ_GUILD_ + "/members/" + p.id + "/roles/" + r, null, why); if (q.c === 204 || q.c === 200) x.removed++; else x.notes.push("remove role: " + q.why); });
     const add = RF.add; if (!add.length) x.notes.push("no roles are set for " + p.to + " in Promotion roles");
     add.forEach(r => { if (R.indexOf(r) !== -1) { x.added++; return; } const q = rqApi_("put", "/guilds/" + RQ_GUILD_ + "/members/" + p.id + "/roles/" + r, null, why); if (q.c === 204 || q.c === 200) x.added++; else x.notes.push("add role: " + q.why); });
-    x.ok = x.nickOk && add.length > 0 && !x.notes.length; res.push(x); Utilities.sleep(250);
+    x.ok = x.nickOk && add.length > 0 && !x.notes.length; res.push(x); Utilities.sleep(900);
   });
   return res;
 }
@@ -7099,6 +7099,17 @@ function pbHandle_(d) {
     return withLock_(() => { const e = pbEntries_().find(x => x.entry === str_(d.entry)); if (e) pbSheet_().getRange(e.row, 17).setValue(d.on === false ? "" : cellSafe_("Done by " + A.who));
       const job = !e ? null : d.on === false ? dpJobPub_(dpJobsAll_().find(x => x.id === e.entry)) : dpJobAdd_(e, A.who);   // Discord finished by hand -> the Data Link move starts; un-ticking never cancels one
       return { ok: true, dpJob: job }; });
+  } else if (a === "pbDiscordRetry") {   // run the Discord part again (nickname, then roles) for officers it didn't finish; done -> ticked off + Data Link move starts
+    if (!A.editor && !A.hc) return { ok: false, error: "Only High Command can do this." };
+    if (!PROPS_.getProperty("BOT_TOKEN")) return { ok: false, error: "No MDT bot token is saved." };
+    const want = (Array.isArray(d.entries) ? d.entries : [str_(d.entry)]).map(str_).filter(Boolean).slice(0, 20);
+    const E = pbEntries_(), list = want.map(en => E.find(x => x.entry === en)).filter(e => e && e.status === "promoted" && !e.discord);
+    if (!list.length) return { ok: true, results: [] };
+    const res = pbDiscordApply_(list.map(e => ({ id: e.id, entry: e.entry, officer: e.officer, from: e.from, to: e.to, newCs: e.newCs, oldCs: e.callsign })), A), out = [];
+    withLock_(() => { const E2 = pbEntries_(), pb = pbSheet_(); res.forEach(x => { const e = E2.find(y => y.id === x.id && list.some(l => l.entry === y.entry)); if (!e) return;
+      let job = null; if (x.ok) { pb.getRange(e.row, 17).setValue(cellSafe_("Done by the MDT bot (retried by " + A.who + ")")); try { job = dpJobAdd_(e, A.who); } catch (e2) {} }
+      out.push({ entry: e.entry, ok: !!x.ok, notes: x.notes || [], nick: x.nick, dpJob: job }); }); return { ok: true }; });
+    return { ok: true, results: out };
   } else if (a === "pbAnnTest") {   // DM the announcement, exactly as it would post, to whoever asks (High Command)
     if (!A.hc && !A.editor) return { ok: false, error: "Only High Command can do this." };
     if (!PROPS_.getProperty("BOT_TOKEN")) return { ok: false, error: "No MDT bot token is saved (Admin → Officer Accounts → MDT Discord bot)." };
