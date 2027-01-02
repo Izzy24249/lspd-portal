@@ -141,7 +141,7 @@
   }
   // the promotion board (mdt-board.js) borrows these
   window.MDT = { esc: esc, ribbonSVG: (g, t, w) => ribbonSVG(g, t, w), toast: t => toast(t), modal: h => modal(h), draw: () => draw(), blip: f => blip(f), session: SESSION, go: v => go(v), view: () => VIEW, data: () => DATA, copy: (t, w) => copy(t, w) };
-  function modal(html) { const m = $("modal"); m.classList.remove("cc", "quiz"); m.innerHTML = '<div class="md-box">' + html + "</div>"; m.hidden = false; m.onclick = e => { if (e.target === m || e.target.closest("[data-close]")) m.hidden = true; }; return m; }
+  function modal(html) { const m = $("modal"); m.classList.remove("cc", "quiz", "ob-wide"); m.innerHTML = '<div class="md-box">' + html + "</div>"; m.hidden = false; m.onclick = e => { if (e.target === m || e.target.closest("[data-close]")) m.hidden = true; }; return m; }
   // the SOP as an embeddable page: Google Docs block /edit inside frames, /preview is the read-only view that allows it
   function sopEmbed(u) {
     const g = /^(https:\/\/docs\.google\.com\/(?:document|spreadsheets|presentation)\/d\/[\w-]+)/.exec(u || "");

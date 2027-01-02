@@ -70,26 +70,69 @@
     M().blip(900);
     quick("obAdd", { callsign: cs, reason: reason }, () => { o.entry = { entry: "", by: "You", at: Date.now(), reason: reason }; }, () => { o.entry = null; }, r => { if (r.entry && o.entry) Object.assign(o.entry, r.entry); });
   }
+  // ---------- the Discord side of a removal ----------
+  // evidence_1 = the termination letter with today's date (Eastern) written over the old one; evidence_2 = page 2 as is
+  const letterDate = () => new Date().toLocaleDateString("en-US", { month: "2-digit", day: "2-digit", year: "numeric", timeZone: "America/New_York" });
+  const imgP = src => new Promise((ok, bad) => { const i = new Image(); i.onload = () => ok(i); i.onerror = () => bad(new Error("Couldn't load " + src)); i.src = src; });
+  async function letter1(date) {
+    const im = await imgP("img/term-letter-1.png?v=1"), S = 2, c = document.createElement("canvas"); c.width = im.width * S; c.height = im.height * S;
+    const g = c.getContext("2d"); g.imageSmoothingQuality = "high"; g.drawImage(im, 0, 0, c.width, c.height); g.scale(S, S);
+    g.fillStyle = "rgb(223,223,223)"; g.fillRect(104, 286, 60, 13);   // the old "12/16/2026" (the comma after it stays)
+    g.fillStyle = "#111"; g.textBaseline = "alphabetic"; g.font = "13.6px 'Times New Roman', Tinos, 'Liberation Serif', Times, serif";
+    const w = g.measureText(date).width, fit = 58 / (w || 58); g.save(); g.translate(105, 297); g.scale(fit, 1); g.fillText(date, 0, 0); g.restore();
+    return c.toDataURL("image/png");
+  }
+  async function letter2() { const im = await imgP("img/term-letter-2.png?v=1"), c = document.createElement("canvas"); c.width = im.width * 2; c.height = im.height * 2; const g = c.getContext("2d"); g.imageSmoothingQuality = "high"; g.drawImage(im, 0, 0, c.width, c.height); return c.toDataURL("image/png"); }
+  let EV = null;   // { date, e1, e2 }
+  async function evidence() { const d = letterDate(); if (!EV || EV.date !== d) EV = { date: d, e1: await letter1(d), e2: await letter2() }; return EV; }
+  const copyBtn = (label, text) => '<button type="button" class="ob-cp" data-obcopy="' + esc(text) + '" data-oblabel="' + esc(label) + '"><b>' + esc(label) + "</b><span>" + esc(text.length > 90 ? text.slice(0, 90) + "…" : text) + "</span><i>COPY</i></button>";
+  function cmdHTML(ids, reason, ev) {
+    return '<div class="ob-sec"><h4>3 · YOU RUN THIS IN DISCORD <small>LSPD Utility\'s own command. Another bot can\'t run it for you, so everything is ready to paste.</small></h4>' +
+      '<p class="ob-p">Type <code>/punishment inactive</code> in the Punishments channel, then fill each box:</p>' +
+      '<div class="ob-cps">' + copyBtn("user_ids", ids.join(" ")) + copyBtn("type", "Termination") + copyBtn("reason", reason) + "</div>" +
+      '<div class="ob-ev">' + [["evidence_1", ev.e1, "termination-letter-" + ev.date.replace(/\//g, "-") + ".png", "Page 1 · dated " + ev.date], ["evidence_2", ev.e2, "termination-letter-page-2.png", "Page 2"]].map(x =>
+        '<figure><img src="' + x[1] + '" alt=""><figcaption><b>' + x[0] + "</b><small>" + esc(x[3]) + '</small><a class="btn ghost sm" href="' + x[1] + '" download="' + x[2] + '">⬇ DOWNLOAD</a></figcaption></figure>').join("") + "</div></div>";
+  }
+  function dmHTML(p, reason) {
+    const first = String(p.officer || "").replace(/^.*\|\s*/, "");
+    return '<div class="ob-sec"><h4>4 · WHAT LSPD UTILITY DMs THEM <small>Expected, based on the bot\'s example notice. The MDT can\'t see the bot\'s DMs, so run it on a test account once to confirm.</small></h4>' +
+      '<div class="ob-dm"><p>You have received a disciplinary record:</p><div class="ob-dmc"><b>Disciplinary Notice</b><p>Hello ' + esc(first) + ",</p><p>This is a notice regarding a disciplinary record on your account.</p>" +
+      '<div class="ob-dmg"><div><i>Action</i>TERMINATION</div><div><i>Record ID</i><code>(made by the bot)</code></div><div><i>Issued</i>' + esc(new Date().toLocaleString("en-US", { weekday: "long", month: "long", day: "numeric", year: "numeric", hour: "numeric", minute: "2-digit" })) + "</div></div>" +
+      '<div class="ob-dmg"><div style="grid-column:1/-1"><i>Reason</i>' + esc(reason) + '</div></div></div><span class="ob-ack">✅ Acknowledge</span></div></div>';
+  }
   async function push() {
     if (!B.officers.some(o => o.entry)) return say("Nobody on the list", "Add the officers to remove first.");
     for (let i = 0; PEND > 0 && i < 100; i++) await new Promise(r => setTimeout(r, 150));
     const pv = await call("obPreview"); if (!pv.ok) return say("Couldn't plan the removal", pv.error === "AUTH" ? "Your MDT session expired. Sign on again." : pv.error || "No answer from the server.");
-    const ok = pv.plan.filter(p => !p.error);
-    const m = M().modal('<h3 style="font:700 24px Barlow Condensed,sans-serif;letter-spacing:.05em">🗂️ REMOVE FROM ONBOARDING</h3>' +
+    const ok = pv.plan.filter(p => !p.error), D = pv.discord || { ok: false, why: "this needs WebApp.gs version 230", people: [] };
+    let ev = null; try { ev = await evidence(); } catch (e) { ev = null; }
+    const ids = ok.map(p => p.id).filter(Boolean), reason = D.reason || "Failure to complete your probationary training within the allotted amount of time.";
+    const endDay = new Date(Date.now() + ((D.role && D.role.days) || 14) * 864e5).toLocaleDateString("en-US", { month: "short", day: "numeric" });
+    const dsc = D.ok ? '<div class="ob-sec"><h4>2 · DISCORD (THE MDT BOT DOES THIS) <small>' + (D.role && D.role.name ? "Role <b>@" + esc(D.role.name) + "</b>" : "Role " + esc(D.role ? D.role.id : "")) + " for " + ((D.role && D.role.days) || 14) + " days. The MDT takes it off again on " + endDay + ".</small></h4>" +
+        (D.roleMissing ? '<p class="ob-bad">⚠ That role wasn\'t found in the server, so adding it will fail.</p>' : "") +
+        '<div class="ob-dt">' + D.people.map(x => '<div class="' + (x.skip ? "bad" : "") + '"><b>' + esc(x.callsign) + "</b><span>" + (x.skip ? "✕ " + esc(x.skip) : esc(x.cur || "(no nickname)") + " <i>→</i> <b>" + esc(x.nick) + "</b>") + "</span><em>" + (x.skip ? "" : x.has ? "already has the role" : "+ role, " + ((D.role && D.role.days) || 14) + " days") + "</em></div>").join("") + "</div>" +
+        '<label class="ob-chk"><input type="checkbox" id="obDisc" checked> Change the nicknames and add the role</label></div>'
+      : '<div class="ob-sec"><h4>2 · DISCORD</h4><p class="ob-bad">⚠ Nicknames and the role can\'t be done from here: ' + esc(D.why || "") + ". The roster part still works.</p></div>";
+    const m = M().modal('<h3 style="font:700 24px Barlow Condensed,sans-serif;letter-spacing:.05em">🗂️ REMOVE FROM ONBOARDING · PREVIEW</h3><p style="color:var(--mute);font-size:13px;margin-top:-4px">Nothing happens until you press REMOVE. Check every part first.</p>' +
+      '<div class="ob-sec"><h4>1 · ROSTER</h4>' +
       '<p style="color:var(--mute);font-size:13.5px;line-height:1.5">Each officer\'s callsign, name and Discord ID are copied to <b>Onboarding Terminations</b> (a new block starting at row ' + pv.start + ", one line below the last list) with today's date. Then their Onboarding Roster slot is emptied and its Status and Training Status are reset.</p>" +
       (pv.cleanup && pv.cleanup.lists ? '<p class="ob-clean">🧹 Also clears ' + pv.cleanup.lists + " old list" + (pv.cleanup.lists === 1 ? "" : "s") + " (" + pv.cleanup.people + " officer" + (pv.cleanup.people === 1 ? "" : "s") + ") more than " + pv.cleanup.days + " days old from Onboarding Terminations; the newer lists move up.</p>" : "") +
-      '<div class="pbx-plan">' + pv.plan.map(p => '<div class="' + (p.error ? "bad" : "") + '"><b>' + esc(p.callsign + " · " + p.officer) + "</b><span>" + (p.error ? "" : "→ row " + p.toRow) + "</span>" + (p.error ? "<em>✕ " + esc(p.error) + "</em>" : "") + "</div>").join("") + "</div>" +
-      '<div style="display:flex;gap:10px;justify-content:flex-end;flex-wrap:wrap"><button class="btn ghost" data-close>CANCEL</button><button class="btn ob-push" id="obGo"' + (ok.length ? "" : " disabled") + ">REMOVE " + ok.length + "</button></div>");
+      '<div class="pbx-plan">' + pv.plan.map(p => '<div class="' + (p.error ? "bad" : "") + '"><b>' + esc(p.callsign + " · " + p.officer) + "</b><span>" + (p.error ? "" : "→ row " + p.toRow) + "</span>" + (p.error ? "<em>✕ " + esc(p.error) + "</em>" : "") + "</div>").join("") + "</div></div>" +
+      dsc + (ev ? cmdHTML(ids, reason, ev) : '<div class="ob-sec"><p class="ob-bad">⚠ Couldn\'t build the letters.</p></div>') + (ok[0] ? dmHTML(ok[0], reason) : "") +
+      '<div style="display:flex;gap:10px;justify-content:flex-end;flex-wrap:wrap;position:sticky;bottom:-1px;padding-top:10px;background:inherit"><button class="btn ghost" data-close>CANCEL</button><button class="btn ob-push" id="obGo"' + (ok.length ? "" : " disabled") + ">REMOVE " + ok.length + "</button></div>");
+    m.classList.add("ob-wide");
     const b = m.querySelector("#obGo"); if (!b) return;
     b.onclick = async () => {
       b.disabled = true; b.textContent = "UPDATING THE ROSTER…";
-      const r = await call("obPush");
+      const dc = m.querySelector("#obDisc"), r = await call("obPush", { discord: !!(dc && dc.checked) });
       if (!r.ok) return say("The removal didn't go through", (r.error || "No answer from the server.") + " Nothing was changed unless it says otherwise.");
       const gone = {}; (r.done || []).forEach(p => gone[p.callsign] = 1);
       B.officers = B.officers.filter(o => !gone[o.callsign]); B.recent = (r.done || []).map(p => ({ callsign: p.callsign, officer: p.officer, reason: "Onboarding time ran out", at: Date.now(), result: "Terminations row " + p.toRow })).concat(B.recent || []);
       call("obBoard").then(x => { if (x.ok) M().draw(); });
       m.querySelector(".md-box").innerHTML = '<div class="pbx-done"><span>🗂️</span><h3>' + r.removed + " REMOVED</h3><p>They're on Onboarding Terminations and their slots are free." + (r.cleaned && r.cleaned.lists ? "<br>Cleared " + r.cleaned.lists + " old list" + (r.cleaned.lists === 1 ? "" : "s") + " (over 42 days)." : "") + "</p>" +
-        ((r.skipped || []).length ? '<div class="pbx-plan">' + r.skipped.map(s => '<div class="bad"><b>' + esc(s.callsign + " · " + s.officer) + "</b><em>✕ " + esc(s.error) + "</em></div>").join("") + "</div>" : "") + '<button class="btn" data-close>DONE</button></div>';
+        ((r.skipped || []).length ? '<div class="pbx-plan">' + r.skipped.map(s => '<div class="bad"><b>' + esc(s.callsign + " · " + s.officer) + "</b><em>✕ " + esc(s.error) + "</em></div>").join("") + "</div>" : "") +
+        (r.discord && r.discord.people ? '<div class="ob-sec" style="text-align:left"><h4>DISCORD</h4><div class="ob-dt">' + r.discord.people.map(x => '<div class="' + (x.notes.length ? "bad" : "") + '"><b>' + esc(x.callsign) + "</b><span>" + (x.nickOk ? "✓ " + esc(x.nick) : "✕ nickname") + " · " + (x.roleOk ? "✓ role until " + new Date(r.discord.until).toLocaleDateString("en-US", { month: "short", day: "numeric" }) : "✕ role") + "</span><em>" + esc(x.notes.join(" · ")) + "</em></div>").join("") + "</div></div>" : r.discord && r.discord.error ? '<p class="ob-bad">⚠ Discord: ' + esc(r.discord.error) + "</p>" : "") +
+        (ev && (r.ids || []).length ? '<div style="text-align:left">' + cmdHTML(r.ids, r.reason || reason, ev).replace("3 · YOU RUN THIS IN DISCORD", "LAST STEP · RUN THIS IN DISCORD") + "</div>" : "") + '<button class="btn" data-close>DONE</button></div>';
       M().draw();
     };
   }
@@ -97,6 +140,7 @@
   document.addEventListener("click", e => {
     const t = e.target; if (!t.closest) return;
     if (t.closest("[data-obrefresh]")) { B = null; M().draw(); return; }
+    const cp = t.closest("[data-obcopy]"); if (cp) { M().copy(cp.dataset.obcopy, cp.dataset.oblabel); cp.classList.add("done"); setTimeout(() => cp.classList.remove("done"), 1500); return; }
     if (!document.querySelector("[data-obdrop]")) return;
     const sw = t.closest("[data-obshow]"); if (sw) { SHOW = sw.dataset.obshow; M().draw(); return; }
     const ad = t.closest("[data-obadd]"); if (ad) { add(ad.dataset.obadd); return; }

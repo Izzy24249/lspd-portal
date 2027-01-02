@@ -21,7 +21,7 @@
  */
 
 // Bump when the website needs something new from this file. admin.html warns if this is behind.
-const BACKEND_VERSION = 229;
+const BACKEND_VERSION = 230;
 
 const PROPS_ = PropertiesService.getScriptProperties();
 const CONFIG_SHEET_ = "Portal Config";
@@ -451,6 +451,7 @@ function warmRosters(opts) {
     step("website copy", () => publishSnapshot_());
     step("ribbons", () => ribbonStats_(true));
     step("duty timer", () => { if (dutyCfg_().on) dutyTrigger_(true); });
+    step("temp roles", () => { if (PROPS_.getProperty("BOT_TOKEN")) trSweep_(); });
     step("punishments", () => { if (PROPS_.getProperty("BOT_TOKEN")) punAll_(false); });           // copy on the website itself (only when something changed)
   }
   const total = Date.now() - t0;
@@ -7479,7 +7480,8 @@ function obHandle_(d) {
   }
   if (a === "obPreview" || a === "obPush") {
     if (!A.hc) return { ok: false, error: "Only High Command can push removals." };
-    return a === "obPush" ? obPush_(A) : obPlan_();
+    if (a === "obPush") return obPush_(A, d.discord !== false);
+    const P = obPlan_(); if (P.ok) P.discord = obDiscordPlan_(P.plan); return P;
   }
   return obView_(A);
 }
@@ -7542,7 +7544,58 @@ function obPlan_(R) {
     plan.push({ entry: e.entry, callsign: r.cs, officer: r.name, id: r.id, fromRow: r.r, toRow: at++ }); });
   return { ok: true, plan: plan, start: start, cleanup: { lists: after.lists, people: after.people, days: OB_KEEP_DAYS_ } };
 }
-function obPush_(A) {
+// ---- the Discord side of an onboarding removal (done by the MDT bot): nickname "Name | Terminated" and the
+//      Terminated role for 14 days (the MDT takes it off again). The /punishment inactive case itself is LSPD Utility's
+//      own command, which another bot can't run, so the page hands High Command everything to paste into it.
+const OB_TERM_ROLE_ = "1342390912512294984", OB_TERM_DAYS_ = 14;
+const OB_TERM_REASON_ = "Failure to complete your probationary training within the allotted amount of time.";
+function obNick_(name) { const n = cleanName_(str_(name).replace(/^.*\|\s*/, "")).trim() || str_(name).trim(); return (n + " | Terminated").slice(0, 32); }
+function obDiscordPlan_(plan) {
+  const out = { ok: true, role: { id: OB_TERM_ROLE_, name: "", days: OB_TERM_DAYS_ }, reason: OB_TERM_REASON_, people: [] };
+  if (!PROPS_.getProperty("BOT_TOKEN")) return { ok: false, why: "no MDT bot token is saved", people: [], role: out.role, reason: OB_TERM_REASON_ };
+  const roles = rqApi_("get", "/guilds/" + RQ_GUILD_ + "/roles"); if (roles.c === 200 && roles.j) { const r = roles.j.find(x => str_(x.id) === OB_TERM_ROLE_); out.role.name = r ? str_(r.name) : ""; if (!r) out.roleMissing = true; }
+  else out.why = roles.why;
+  (plan || []).filter(p => !p.error).forEach(p => {
+    const x = { callsign: p.callsign, officer: p.officer, id: p.id || "", nick: obNick_(p.officer) };
+    if (!x.id) { x.skip = "no Discord ID on the roster"; out.people.push(x); return; }
+    const m = rqApi_("get", "/guilds/" + RQ_GUILD_ + "/members/" + x.id);
+    if (m.c === 404) x.skip = "not in the Discord server any more"; else if (m.c !== 200) x.skip = m.why;
+    else { x.cur = str_(m.j.nick || (m.j.user && (m.j.user.global_name || m.j.user.username)) || ""); x.has = (m.j.roles || []).map(String).indexOf(OB_TERM_ROLE_) !== -1; }
+    out.people.push(x);
+  });
+  return out;
+}
+const TR_SHEET_ = "Temp Roles", TR_HEAD_ = ["Discord ID", "Name", "Role ID", "Added", "Until", "By", "Status", "Note"];
+function trSheet_() {
+  const ss = ss_(); let sh = ss.getSheetByName(TR_SHEET_);
+  if (!sh) { sh = ss.insertSheet(TR_SHEET_); sh.appendRow(TR_HEAD_); sh.setFrozenRows(1); sh.getRange(1, 1, 1, TR_HEAD_.length).setFontWeight("bold"); sh.getRange("A:A").setNumberFormat("@"); sh.getRange("C:C").setNumberFormat("@"); }
+  return sh;
+}
+// every 10 minutes: take off temp roles whose time is up
+function trSweep_() {
+  const sh = ss_().getSheetByName(TR_SHEET_); if (!sh || sh.getLastRow() < 2) return 0;
+  const v = sh.getRange(2, 1, sh.getLastRow() - 1, TR_HEAD_.length).getValues(), now = Date.now(); let n = 0;
+  v.forEach((r, i) => { if (str_(r[6]) !== "active" || !isDate_(r[4]) || r[4].getTime() > now) return;
+    const id = str_(r[0]).replace(/\D/g, ""), role = str_(r[2]).replace(/\D/g, ""), x = rqApi_("delete", "/guilds/" + RQ_GUILD_ + "/members/" + id + "/roles/" + role, null, "Temp role ended (" + clip_(str_(r[7]), 60) + ")");
+    const st = x.c === 204 || x.c === 200 ? "removed" : x.c === 404 ? "removed (not in the server)" : ""; if (!st) return;
+    sh.getRange(i + 2, 7, 1, 2).setValues([[st, cellSafe_(clip_(str_(r[7]) + " · ended " + Utilities.formatDate(new Date(), PB_TZ_, "M/d/yyyy h:mm a"), 200))]]); n++; });
+  return n;
+}
+function obDiscordApply_(done, A) {
+  const res = [], until = new Date(Date.now() + OB_TERM_DAYS_ * 864e5), why = "Onboarding removal by " + A.who;
+  done.forEach(p => {
+    const x = { callsign: p.callsign, officer: p.officer, id: p.id || "", nick: obNick_(p.officer), notes: [] };
+    if (!x.id) { x.notes.push("no Discord ID, skipped"); res.push(x); return; }
+    const nk = rqApi_("patch", "/guilds/" + RQ_GUILD_ + "/members/" + x.id, { nick: x.nick }, why);
+    x.nickOk = nk.c === 200 || nk.c === 204; if (!x.nickOk) x.notes.push(nk.c === 404 ? "not in the server" : "nickname: " + nk.why);
+    if (nk.c !== 404) { const rl = rqApi_("put", "/guilds/" + RQ_GUILD_ + "/members/" + x.id + "/roles/" + OB_TERM_ROLE_, null, why);
+      x.roleOk = rl.c === 204 || rl.c === 200; if (!x.roleOk) x.notes.push("role: " + rl.why);
+      if (x.roleOk) try { trSheet_().appendRow(["'" + x.id, cellSafe_((p.callsign ? p.callsign + " | " : "") + p.officer), "'" + OB_TERM_ROLE_, new Date(), until, cellSafe_(A.who), "active", "Onboarding termination"]); } catch (e) { x.notes.push("couldn't save the 14-day timer: " + errMsg_(e)); } }
+    res.push(x); Utilities.sleep(250);
+  });
+  return { until: until.getTime(), people: res };
+}
+function obPush_(A, discord) {
   const out = withLock_(() => {
     const R = obRows_(), tm0 = rosterBook_().getSheetByName(OB_TERM_TAB_); if (!tm0) return { ok: false, error: "The \"" + OB_TERM_TAB_ + "\" tab wasn't found in the roster sheet." };
     const P0 = obPlan_(R); if (!P0.ok) return P0;
@@ -7572,7 +7625,8 @@ function obPush_(A) {
   if (!out.ok) return out;
   try { const c = CacheService.getScriptCache(); c.removeAll(["promo_people", "promo_view_onboard", "roster_calls2"]); const oid = rosterTabByName_(ONBOARD_TAB_);
     if (oid != null) { c.removeAll(["roster_tab6_" + oid + "_" + RANK_COL_ + "_all", "roster_tab6_" + oid, "roster_tab6_" + oid + "_" + RANK_COL_, "roster_tab6_" + oid + "_" + RANK_COL_ + TIG_COL_, "roster_tab6_" + oid + "_all", "roster_tab6_" + oid + "_" + RANK_COL_ + TIG_COL_ + "_all", "roster_tab6_" + oid + "_" + RANK_COL_ + TIG_COL_ + OB_DATE_COL_ + "_all"]); } } catch (e) {}
-  return { ok: true, removed: out.done.length, cleaned: out.cleaned, done: out.done.map(p => ({ callsign: p.callsign, officer: p.officer, toRow: p.toRow })), skipped: out.skipped.map(p => ({ callsign: p.callsign, officer: p.officer, error: p.error })) };
+  let dres = null; if (discord && out.done.length && PROPS_.getProperty("BOT_TOKEN")) { try { dres = obDiscordApply_(out.done, A); } catch (e) { dres = { error: errMsg_(e), people: [] }; } }
+  return { ok: true, removed: out.done.length, cleaned: out.cleaned, discord: dres, ids: out.done.map(p => p.id).filter(Boolean), reason: OB_TERM_REASON_, done: out.done.map(p => ({ callsign: p.callsign, officer: p.officer, toRow: p.toRow, id: p.id || "" })), skipped: out.skipped.map(p => ({ callsign: p.callsign, officer: p.officer, error: p.error })) };
 }
 
 
