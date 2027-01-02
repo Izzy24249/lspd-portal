@@ -386,7 +386,10 @@
 .pr-chip{display:inline-flex;gap:6px;align-items:center;padding:3px 4px 3px 9px;border-radius:999px;font-size:12.5px;font-weight:600}
 .pr-chip.add{background:rgba(56,211,159,.14);color:#c9f7e2} .pr-chip.remove{background:rgba(255,93,108,.14);color:#ffd0d5}
 .pr-chip i{width:9px;height:9px;border-radius:50%;flex:none} .pr-chip button{border:0;background:rgba(0,0,0,.25);color:inherit;border-radius:50%;width:18px;height:18px;line-height:16px;padding:0;cursor:pointer;font-size:13px}
-.pr-add{max-width:100%;font-size:12.5px;padding:5px 8px}
+.pr-open{justify-self:start;border:1px dashed rgba(255,255,255,.22);background:transparent;color:#cfe0ff;border-radius:9px;padding:6px 12px;font:600 12.5px Inter,sans-serif;cursor:pointer}
+.pr-open.add:hover{border-color:#5fd39a;color:#c9f7e2} .pr-open.remove:hover{border-color:#ff8c98;color:#ffd0d5}
+.chg-grid.tiles .pr-tile{min-height:92px;border-top:3px solid var(--rc)} .pr-dot{width:12px;height:12px;border-radius:50%;background:var(--rc);box-shadow:0 0 10px var(--rc)}
+.chg-grid.tiles .pr-tile b{word-break:break-word} .chg-grid.tiles .pr-tile small{font-family:"JetBrains Mono",monospace;font-size:.66rem} .chg-grid.tiles .pr-tile small.pr-warn{font-family:inherit;font-size:.72rem;color:#fcd34d}
 @media (max-width:760px){.pr-row{grid-template-columns:1fr}}
 </style>
 </head>
@@ -1897,6 +1900,52 @@ function pageDiscord(page) {
   if (BACKEND_HAVE < 87) { page.append(h("div", { class: "sec empty-note", text: "Paste the new WebApp.gs (version 87 or newer) and deploy a new version for the role map and roster audit." })); return; }
   page.append(BACKEND_HAVE >= 233 ? promoRolesSec() : h("div", { class: "sec empty-note", text: "Paste WebApp.gs version 233+ and deploy a new version for Promotion roles." }), roleMapSec(), auditSec());
 }
+// role picker, in the same style as the reports' "Add charges" pop-up
+function rolePicker(o) {
+  const picked = new Set(o.picked || []), other = new Set(o.other || []), roles = o.roles.filter(x => !x.managed);
+  const hex = c => c ? "#" + c.toString(16).padStart(6, "0") : "#99aab5";
+  const rankIds = new Set([].concat.apply([], Object.values(o.mapped || {}))), rankRe = new RegExp("^(" + o.rankNames.map(n => n.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")).join("|") + ")$", "i");
+  const divRe = /\b(k-?9|asu|air|cru|cid|teu|swat|srt|traffic|detective|investigat|division|unit|marine|bike|gang|narcotic|dispatch)\b/i;
+  const groupOf = x => rankIds.has(x.id) || rankRe.test(x.name.trim()) ? 0 : divRe.test(x.name) ? 1 : /\b(command|supervisor|high command|internal affairs|\bia\b|fto|training|instructor|lead|chief)\b/i.test(x.name) ? 2 : 3;
+  const G = [["🎖️", "Rank roles"], ["🚓", "Divisions & units"], ["⭐", "Command & supervisors"], ["🏷️", "Other roles"]].map((g, k) => ({ icon: g[0], name: g[1], items: roles.filter(x => groupOf(x) === k) })).filter(g => g.items.length);
+  let active = 0;
+  const ov = document.createElement("div"); ov.className = "chg-ov";
+  ov.innerHTML = '<div class="chg-modal" role="dialog" aria-modal="true"><header class="chg-head"><div><b></b><small></small></div><button type="button" class="chg-x" aria-label="Close">✕</button></header>' +
+    '<div class="chg-body"><nav class="chg-nav"><div class="chg-search"><input type="search" placeholder="Search all roles…" autocomplete="off"></div>' +
+    '<button type="button" class="chg-picked" data-g="picked"><span>✅</span><em>Selected</em><i>0</i></button>' + G.map((g, k) => '<button type="button" data-g="' + k + '"><span>' + g.icon + "</span><em>" + g.name + "</em><i>" + g.items.length + "</i></button>").join("") +
+    '</nav><div class="chg-list"></div></div><footer class="chg-foot"><div class="chg-sum">Nothing selected</div><button type="button" class="chg-clear">Clear</button><button type="button" class="chg-go">Save</button></footer></div>';
+  ov.querySelector(".chg-head b").textContent = o.title; ov.querySelector(".chg-head small").textContent = o.sub;
+  document.body.append(ov); document.documentElement.classList.add("chg-lock");
+  const $ = q => ov.querySelector(q), list = $(".chg-list"), search = $(".chg-search input");
+  const esc2 = t => String(t).replace(/[&<>"]/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" }[c]));
+  const tile = x => '<div class="chg-tile pr-tile' + (picked.has(x.id) ? " on" : "") + '" data-id="' + x.id + '" role="button" tabindex="0" style="--rc:' + hex(x.color) + '"><div class="ct-top"><span class="pr-dot"></span><span class="ct-ck"></span></div><b>@' + esc2(x.name) + "</b>" +
+    (other.has(x.id) ? "<small class='pr-warn'>Now " + o.otherLabel + ": picking it here moves it</small>" : "<small>" + x.id + "</small>") + "</div>";
+  const draw = () => {
+    const toks = search.value.trim().toLowerCase().split(/\s+/).filter(Boolean), m = x => toks.every(t => x.name.toLowerCase().indexOf(t) !== -1);
+    let html = "";
+    if (toks.length) { const its = roles.filter(m); html = its.length ? '<h4><span>🔎</span>Results<i>' + its.length + '</i></h4><div class="chg-grid tiles">' + its.map(tile).join("") + "</div>" : '<div class="chg-empty">No roles match “' + esc2(search.value) + "”.</div>"; }
+    else if (active === "picked") { const its = roles.filter(x => picked.has(x.id)); html = its.length ? '<h4><span>✅</span>Selected<i>' + its.length + '</i></h4><div class="chg-grid tiles">' + its.map(tile).join("") + "</div>" : '<div class="chg-empty">Nothing selected yet. Pick a group on the left and tap the roles.</div>'; }
+    else { const g = G[active]; html = g ? "<h4><span>" + g.icon + "</span>" + g.name + "<i>" + g.items.length + '</i></h4><div class="chg-grid tiles">' + g.items.map(tile).join("") + "</div>" : '<div class="chg-empty">The server’s roles couldn’t be loaded.</div>'; }
+    list.innerHTML = html;
+    ov.querySelectorAll(".chg-nav button[data-g]").forEach(b => { b.classList.toggle("act", !toks.length && String(active) === b.dataset.g); if (b.dataset.g === "picked") return;
+      const n = G[+b.dataset.g].items.filter(x => picked.has(x.id)).length; b.classList.toggle("has", n > 0); b.querySelector("i").textContent = n ? n + " ✓" : G[+b.dataset.g].items.length; });
+    $(".chg-picked i").textContent = picked.size; $(".chg-picked").classList.toggle("has", picked.size > 0);
+    const names = roles.filter(x => picked.has(x.id)).map(x => "@" + x.name);
+    $(".chg-sum").innerHTML = picked.size ? "<b>" + picked.size + " role" + (picked.size === 1 ? "" : "s") + "</b> · " + esc2(names.slice(0, 4).join(", ") + (names.length > 4 ? " +" + (names.length - 4) + " more" : "")) : "Nothing selected";
+  };
+  const close = () => { ov.remove(); document.documentElement.classList.remove("chg-lock"); };
+  ov.addEventListener("click", e => {
+    const t = e.target;
+    if (t === ov || t.closest(".chg-x")) return close();
+    const nb = t.closest(".chg-nav button[data-g]"); if (nb) { active = nb.dataset.g === "picked" ? "picked" : +nb.dataset.g; search.value = ""; draw(); list.scrollTop = 0; return; }
+    const tl = t.closest(".pr-tile"); if (tl) { const id = tl.dataset.id; picked.has(id) ? picked.delete(id) : picked.add(id); draw(); return; }
+    if (t.closest(".chg-clear")) { picked.clear(); draw(); return; }
+    if (t.closest(".chg-go")) { o.done(roles.filter(x => picked.has(x.id)).map(x => x.id).concat([...picked].filter(id => !roles.some(x => x.id === id)))); close(); }
+  });
+  ov.addEventListener("keydown", e => { if (e.key === "Escape") close(); if ((e.key === "Enter" || e.key === " ") && e.target.classList && e.target.classList.contains("pr-tile")) { e.preventDefault(); e.target.click(); } });
+  search.addEventListener("input", draw);
+  draw(); setTimeout(() => search.focus(), 30);
+}
 /* ---------------- PROMOTION ROLES: which Discord roles go on and come off for each rank (used by the promotion push) ---------------- */
 function promoRolesSec() {
   const sec = h("div", { class: "sec", style: "display:grid;gap:12px" }, h("h3", { text: "Promotion roles" }), h("div", { class: "help", text: "Loading the server's roles…" }));
@@ -1908,12 +1957,11 @@ function promoRolesSec() {
     const chip = (id, kind, i) => { const x = byId[id]; return h("span", { class: "pr-chip " + kind, title: id },
       h("i", { style: "background:" + hex(x && x.color) }), h("span", { text: x ? x.name : "Unknown role " + id }),
       h("button", { type: "button", title: "Take this off the list", onclick: () => { cfg[i][kind].splice(cfg[i][kind].indexOf(id), 1); redraw(); } }, "×")); };
-    const picker = (i, kind) => { const sel = h("select", { class: "pr-add" }, h("option", { value: "", text: kind === "add" ? "+ add a role to give…" : "+ add a role to take off…" }),
-        ...(r.roles || []).filter(x => !x.managed).map(x => h("option", { value: x.id, text: x.name })));
-      sel.onchange = () => { if (!sel.value) return; cfg[i] = cfg[i] || { add: [], remove: [] }; cfg[i].add = cfg[i].add || []; cfg[i].remove = cfg[i].remove || [];
-        const other = kind === "add" ? "remove" : "add"; cfg[i][other] = cfg[i][other].filter(y => y !== sel.value);
-        if (cfg[i][kind].indexOf(sel.value) === -1) cfg[i][kind].push(sel.value); redraw(); };
-      return sel; };
+    const picker = (i, kind) => h("button", { type: "button", class: "pr-open " + kind, onclick: () => {
+        const c = cfg[i], other = kind === "add" ? "remove" : "add";
+        rolePicker({ title: (kind === "add" ? "🎖️ Roles to GIVE" : "🧹 Roles to TAKE OFF") + " · " + r.ranks[i], sub: kind === "add" ? "Tap every role an officer gets when they're promoted to " + r.ranks[i] + "." : "Tap every role that comes off when they're promoted to " + r.ranks[i] + " (only if they have it).",
+          roles: r.roles || [], picked: c[kind], other: c[other], otherLabel: kind === "add" ? "on TAKE OFF" : "on GIVE", rankNames: r.ranks, mapped: r.mapped,
+          done: L => { c[kind] = L; c[other] = c[other].filter(y => L.indexOf(y) === -1); redraw(); } }); } }, kind === "add" ? "＋ Choose roles to give" : "＋ Choose roles to take off");
     const body = h("div", { class: "pr-list" });
     const redraw = () => {
       body.innerHTML = "";
